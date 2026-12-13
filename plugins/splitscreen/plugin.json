@@ -1,0 +1,15 @@
+{
+  "id": "splitscreen",
+  "name": "Split Screen (fixed arrangement index)",
+  "version": "1.11.0-b3d.1",
+  "private": false,
+  "settings": {
+    "html": "settings.html",
+    "category": "graphics"
+  },
+  "script": "screen.js",
+  "tour": "tour.json",
+  "category": "creation",
+  "description": "Practice multiple arrangements at once \u2014 split into 2\u20134 synced panels, each with its own view, pop one out to another monitor, or share one to other devices on your network.",
+  "icon": "assets/thumb.svg"
+}

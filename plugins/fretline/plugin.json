@@ -1,0 +1,40 @@
+{
+  "id": "fretline",
+  "name": "Fretline",
+  "version": "1.0.2",
+  "type": "visualization",
+  "private": false,
+  "script": "screen.js",
+  "settings": {
+    "html": "settings.html",
+    "category": "graphics"
+  },
+  "standards": [
+    "capability-pipelines.v1",
+    "plugin-runtime-idempotent.v1"
+  ],
+  "capabilities": {
+    "midi-input": {
+      "roles": [
+        "requester"
+      ],
+      "requests": [
+        "discover",
+        "list-sources",
+        "select-source",
+        "open-source",
+        "close-source"
+      ],
+      "mode": "active",
+      "compatibility": "degrade-noop",
+      "ownership": "requester-only",
+      "safety": "sensitive",
+      "description": "Reads the e-kit/MIDI-pad input through the core midi-input domain. Absent domain \u2192 no MIDI devices, fail-soft. (Fretline drums half.)",
+      "version": 1
+    }
+  },
+  "category": "practice",
+  "description": "Drums and guitar highway in one plugin: Clone Hero style 4-lane drum highway (e-kit scoring, calibration) plus a closer, tunable 3D highway for Lead / Rhythm / Bass. Picks the right view from the arrangement.",
+  "icon": "assets/thumb.svg",
+  "styles": "assets/plugin.css"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "fretline_drums",
+  "name": "Fretline Drums",
+  "version": "1.0.2",
+  "type": "visualization",
+  "private": false,
+  "script": "screen.js",
+  "category": "practice",
+  "description": "Picker entry that always shows Fretline's drum highway, e.g. for one panel in Split Screen. Needs the Fretline plugin; settings are shared with it."
+}
