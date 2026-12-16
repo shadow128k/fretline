@@ -1,6 +1,6 @@
 // FL_BUILD: bump on EVERY edit so a stale (not reloaded) file is obvious on screen.
 (function () {
-    const FL_BUILD = 'fl-20261216-14';
+    const FL_BUILD = 'fl-20261216-15';
     window.__FL_BUILD = FL_BUILD;
     // True only when the host HUD (#player-hud / #hud-avoffset) is really visible. Split Screen fades #player-hud
     // to opacity 0 once playback starts and hides it in follower windows, so an in-flow counter would vanish.
@@ -18627,4 +18627,27 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
     if (window.__FL_dropdownTimer) clearInterval(window.__FL_dropdownTimer);   // idempotent on reload
     window.__FL_dropdownTimer = setInterval(ensureOption, 1000);
     ensureOption();
+})();
+
+// Frame-rate log: kept in this browser's storage only (fl_fpslog).
+;(function () {
+    if (window.__flFpsLog) return; window.__flFpsLog = 1;
+    let iv = [], last = 0, n = 0, draws = new Map(), js = 0, long = 0, longMs = 0, mark = performance.now();
+    const od = window.__flDrumFps;
+    if (od) window.__flDrumFps = function (t0, cv, me) { draws.set(me, (draws.get(me) || 0) + 1); js += performance.now() - t0; return od.apply(this, arguments); };
+    try { new PerformanceObserver(l => { for (const e of l.getEntries()) { long++; longMs += e.duration; } }).observe({ entryTypes: ['longtask'] }); } catch (_) {}
+    (function tick(t) {
+        requestAnimationFrame(tick);
+        if (last) iv.push(t - last); last = t; n++;
+        const now = performance.now(), dt = (now - mark) / 1000;
+        if (dt < 2) return;
+        if (draws.size) {
+            const s = iv.slice().sort((a, b) => a - b), q = p => +(s[Math.floor((s.length - 1) * p)] || 0).toFixed(1);
+            const rec = { at: new Date().toISOString().slice(11, 19), raf: +(n / dt).toFixed(1), p5: q(0.05), p50: q(0.5), p95: q(0.95),
+                draws: Array.from(draws.values(), v => Math.round(v / dt)), jsPerRaf: +(js / Math.max(1, n)).toFixed(2), long, longMs: Math.round(longMs),
+                x: window.screenX, y: window.screenY, w: innerWidth, h: innerHeight, sw: screen.width, vis: document.visibilityState, focus: document.hasFocus() };
+            try { const a = JSON.parse(localStorage.getItem('fl_fpslog') || '[]'); a.push(rec); localStorage.setItem('fl_fpslog', JSON.stringify(a.slice(-60))); } catch (_) {}
+        }
+        iv = []; n = 0; js = 0; long = 0; longMs = 0; draws.clear(); mark = now;
+    })(performance.now());
 })();

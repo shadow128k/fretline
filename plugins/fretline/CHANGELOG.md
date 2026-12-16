@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.5
+- Performance: ships the exact setup tested as fixing the frame rate, including a small frame-rate log stored on your computer only.
+
 ## 1.0.4
 - Performance: smoother drawing, and views that are no longer on screen stop running.
 - Drums: Bloom strength slider, FPS counter, notes no longer cut off early at the far end of the lane.
