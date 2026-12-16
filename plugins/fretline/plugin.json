@@ -1,7 +1,7 @@
 {
   "id": "fretline",
   "name": "Fretline",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "visualization",
   "private": false,
   "script": "screen.js",

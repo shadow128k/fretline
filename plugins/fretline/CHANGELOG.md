@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+- Drums: gem size slider; ghost note halo and Ghost opacity slider; open hi-hat unchanged.
+- Drums: new Settings panel (lane length, chrome glow, calibration buttons); Settings buttons now consistent.
+- Guitar: hit window band lies flat on the fretboard; new headless-style guitar head.
+
 ## 1.0.2
 - Picker name is "Fretline" again. New separate "Fretline Drums" entry (plugin `fretline_drums`) that always shows drums.
 - Split Screen: each panel now picks drums or guitar from its own song part.

@@ -3691,9 +3691,11 @@ var __FL = window.__FL = window.__FL || {};
             _disposeOpenStringPitchSprites();
             _lastOpenStringLblSig = sig;
             // Left of nut/cordas — centered on headstock mass so text does not sit on the strings.
-            const labelX = boardTuningLabelX;
             const zLabel = -0.08 * K;
             const scalePx = 2.42 * _textSizeMul * K;
+            // boardTuningLabelX is the far end of the head; sprites grow toward +X.
+            const lblGap = 0.3 * K + (nutHeadstockVisible ? S_GAP * 0.5 : 0);   // extra room: the head stands taller than the label plane
+            const labelX = _leftyCached ? boardTuningLabelX + lblGap : boardTuningLabelX - lblGap - scalePx;
             for (let s = 0; s < nStr; s++) {
                 const hex = '#' + new T.Color(activePalette[s % activePalette.length]).getHexString();
                 const mat = txtMat(labels[s] || '?', hex, false, 'noteFret').clone();
@@ -5900,7 +5902,8 @@ var __FL = window.__FL = window.__FL || {};
                 }
                 if (changedKey === 'nutHeadstockVisible') {
                     _bgLoadSettings();
-                    if (nutHeadstockGroup) nutHeadstockGroup.visible = nutHeadstockVisible;
+                    if (_isReady && fretG) { buildBoard(); _lastOpenStringLblSig = ''; }   // strings run into the head only while it shows
+                    else if (nutHeadstockGroup) nutHeadstockGroup.visible = nutHeadstockVisible;
                     return;
                 }
                 if (changedKey === 'tuningLabelsVisible') {
@@ -6495,7 +6498,7 @@ var __FL = window.__FL = window.__FL || {};
                 const wm = new T.MeshBasicMaterial({ color: 0x40e0a0, transparent: true, opacity: 0.2, depthWrite: false });
                 const wb = new T.Mesh(wg, wm);
                 wb.rotation.x = -Math.PI / 2;
-                wb.position.set(board.center, (sY(0) + sY(nStr - 1)) / 2, 0);
+                wb.position.set(board.center, S_BASE - NH / 2 - 2 * K + 0.05 * K, 0);   // flat on the board surface (same plane as the lane), so it stays centred on the fret numbers from any camera angle
                 wb.renderOrder = 2;
                 fretG.add(wb);
                 _b3dHitBand = wb; _b3dHitBandW = bw; _b3dHitBandCx = board.center;
@@ -6509,14 +6512,24 @@ var __FL = window.__FL = window.__FL || {};
             const mir = _leftyCached ? -1 : 1;
             const nutLenX = 1.55 * K;
             const nutXC = -0.78 * K * mir;
-            const xHeadLeft = -6.85 * K * mir;
-            const nutRearX = nutXC - nutLenX * 0.5;
             const nutFrontX = nutXC + nutLenX * 0.5;
             const nutJoinX = nutFrontX + 0.03 * K;
             const bridgeTipX = xFret(NFRETS) + 2 * K * mir;
-            boardStringStartX = Math.min(nutJoinX, bridgeTipX);
-            boardTuningLabelX = (nutRearX + xHeadLeft) * 0.5 - 0.15 * K * mir;
-            const stringEndX = Math.max(nutJoinX, bridgeTipX);
+            // Headless string-lock head (Steinberger style) behind the nut. Sized in
+            // real millimetres scaled from the string spacing: 7.1 mm per string gap,
+            // 22 mm deep. The game's own string meshes run on through the nut into
+            // the grooves between the lock blocks, so every string effect carries over.
+            const HMM = S_GAP / 7.1;
+            const nutBackX = nutXC - mir * nutLenX * 0.5;
+            const hdGap = 1.0 * HMM, hdFrontL = 8 * HMM, hdMidL = 5.4 * HMM, hdBackL = 8.6 * HMM;
+            const hdLen = hdFrontL + hdMidL + hdBackL;
+            const hdFrontX = nutBackX - mir * hdGap;           // face toward the nut
+            const hdBackX = hdFrontX - mir * hdLen;            // far end of the head
+            const hdAnchorX = (hdFrontX - mir * (hdFrontL + hdMidL * 0.5) + nutXC) / 2;   // real strings run to halfway between the screws and the nut, then bend down to their barrels
+            const strNutX = nutHeadstockVisible ? hdAnchorX : nutJoinX;
+            boardStringStartX = Math.min(strNutX, bridgeTipX);
+            boardTuningLabelX = nutHeadstockVisible ? hdBackX : nutBackX;
+            const stringEndX = Math.max(strNutX, bridgeTipX);
             const strSpan = Math.max(stringEndX - boardStringStartX, 1.5 * K);
 
             const lineGlowOp = 0.15 + 0.35 * vibrancy;
@@ -6549,122 +6562,208 @@ var __FL = window.__FL = window.__FL || {};
             // Guitar nut + headstock — grouped so visibility + colors are user-tunable.
             {
                 nutHeadstockGroup = new T.Group();
+                nutHeadstockGroup.name = 'fl-head';
                 const yTopN = Math.max(sY(0), sY(nStr - 1));
                 const yBottomN = Math.min(sY(0), sY(nStr - 1));
                 const yMidN = (yTopN + yBottomN) / 2;
                 const spanY = Math.abs(yTopN - yBottomN) + S_GAP * 1.05;
 
-                const nutD = 0.95 * K;
-                const nutZc = -0.62 * K;
-                const nutH = spanY * 1.06;
+                const nutBotZ = -1.095 * K;
+                const nutTopZ = 0.6 * K;          // nut top stands above the strings and the head
+                const hdGroove = 1.4 * HMM, hdPostW = 2.4 * HMM;   // head groove and end-piece widths (shared with the nut)
+                const nutH = Math.abs(yTopN - yBottomN) + hdGroove + 2 * hdPostW;   // nut trimmed to the head's width
                 const nutHalfH = nutH * 0.5;
 
-                const zBack = -1.38 * K;
-                const zJoint = -0.58 * K;
 
                 const nutInt = _h3dHexOrDefault(nutColor, BG_DEFAULTS.nutColor);
-                const hsInt = _h3dHexOrDefault(headstockColor, BG_DEFAULTS.headstockColor);
                 const nutBase = new T.Color(nutInt);
                 const nutHi = nutBase.clone().lerp(new T.Color(0xffffff), 0.14);
-                const nutGro = nutBase.clone().multiplyScalar(0.72);
-                const hsBase = new T.Color(hsInt);
-                const hsDarkC = hsBase.clone().multiplyScalar(0.76);
 
-                const mapleMat = new T.MeshStandardMaterial({
-                    color: hsBase, roughness: 0.55, metalness: 0.02,
-                });
-                const mapleDark = new T.MeshStandardMaterial({
-                    color: hsDarkC, roughness: 0.62, metalness: 0.02,
-                });
 
-                const coreLen = Math.max(Math.abs(nutRearX - xHeadLeft), 2 * K);
-                const coreCX = (nutRearX + xHeadLeft) * 0.5;
-                const headCoreD = 1.05 * K;
-                const headCore = new T.Mesh(
-                    new T.BoxGeometry(coreLen, spanY * 1.12, headCoreD),
-                    mapleDark,
-                );
-                headCore.position.set(coreCX, yMidN, zBack - headCoreD * 0.35);
-                nutHeadstockGroup.add(headCore);
-
-                const xs = 14;
-                const ys = 12;
-                const yLo = yMidN - spanY * 0.58;
-                const yHi = yMidN + spanY * 0.58;
-                const posR = new Float32Array((xs + 1) * (ys + 1) * 3);
-                const idxR = [];
-                let ri = 0;
-                for (let j = 0; j <= ys; j++) {
-                    const v = j / ys;
-                    const wy = yLo + v * (yHi - yLo);
-                    const yArc = 1 - Math.abs((wy - yMidN) / (spanY * 0.55 + 1e-6));
-                    const yArcCl = Math.max(0, Math.min(1, yArc));
-                    for (let i = 0; i <= xs; i++) {
-                        const u = i / xs;
-                        const wx = xHeadLeft + u * (nutRearX - xHeadLeft);
-                        const smooth = Math.sin(u * Math.PI * 0.5);
-                        let wz = zBack + (zJoint - zBack) * smooth;
-                        wz += 0.14 * K * yArcCl * yArcCl;
-                        posR[ri++] = wx;
-                        posR[ri++] = wy;
-                        posR[ri++] = wz;
+                // Headless string-lock head. One solid glossy black-chrome lock block
+                // per gap between strings, plus a slim end piece at each side, on a
+                // base plate. Each block is a single piece with a shallow indent
+                // across the middle; the first and last blocks are held down by
+                // cross-head screws in that indent. The whole assembly sits lower than
+                // the nut: the strings (the game's own string meshes, extended above)
+                // lie in the grooves between blocks and run almost to the far end,
+                // where their ball ends sit. Bevelled edges catch the light.
+                {
+                    if (!buildBoard._hdEnv) {   // studio reflection map, built once
+                        const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+                        const cx = cv.getContext('2d');
+                        const sky = cx.createLinearGradient(0, 0, 0, 128);
+                        sky.addColorStop(0, '#8a909c'); sky.addColorStop(0.3, '#6a6e78'); sky.addColorStop(0.5, '#5a5e68'); sky.addColorStop(0.62, '#08080a'); sky.addColorStop(1, '#020203');
+                        cx.fillStyle = sky; cx.fillRect(0, 0, 256, 128);
+                        const bar = (x, y, w, h, a) => { const g = cx.createLinearGradient(x, 0, x + w, 0);
+                            g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(235,240,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+                            cx.fillStyle = g; cx.fillRect(x, y, w, h); };
+                        bar(20, 8, 90, 40, 1); bar(150, 12, 70, 30, 0.8); bar(90, 60, 60, 14, 0.45); bar(0, 30, 256, 6, 0.25);
+                        const tx = new T.CanvasTexture(cv);
+                        tx.mapping = T.EquirectangularReflectionMapping; tx.colorSpace = T.SRGBColorSpace;
+                        buildBoard._hdEnv = tx;
+                    }
+                    const env = buildBoard._hdEnv;
+                    const hdMat = new T.MeshStandardMaterial({ color: 0x1c1d22, metalness: 0.8, roughness: 0.24, envMap: env, envMapIntensity: 1.25, emissive: 0x060708 });
+                    const hdDeep = new T.MeshStandardMaterial({ color: 0x030304, metalness: 0.5, roughness: 0.6, envMap: env, envMapIntensity: 0.3 });
+                    const screwMat = new T.MeshStandardMaterial({ color: 0x1e2024, metalness: 0.95, roughness: 0.14, envMap: env, envMapIntensity: 2.0, emissive: 0x060608 });
+                    const recessMat = new T.MeshBasicMaterial({ color: 0x010101 });
+                    const brassMat = new T.MeshStandardMaterial({ color: 0xd6aa52, metalness: 1, roughness: 0.28, envMap: env, envMapIntensity: 2.0, emissive: 0x3a2808 });
+                    const brassHole = new T.MeshStandardMaterial({ color: 0x4a3410, metalness: 0.8, roughness: 0.5, envMap: env, envMapIntensity: 0.6 });
+                    const rbox = (lx, ly, lz, r, hole) => {   // rounded box: lx along neck, ly across strings, lz height; optional round hole {x, r}
+                        r = Math.min(r, lx * 0.3, ly * 0.45, lz * 0.3);
+                        const w = lx - 2 * r, h = ly - 2 * r, c = Math.min(r * 0.8, w * 0.25, h * 0.25);
+                        const sh = new T.Shape();
+                        sh.moveTo(-w / 2 + c, -h / 2); sh.lineTo(w / 2 - c, -h / 2); sh.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + c);
+                        sh.lineTo(w / 2, h / 2 - c); sh.quadraticCurveTo(w / 2, h / 2, w / 2 - c, h / 2);
+                        sh.lineTo(-w / 2 + c, h / 2); sh.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - c);
+                        sh.lineTo(-w / 2, -h / 2 + c); sh.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + c, -h / 2);
+                        if (hole) { const hp = new T.Path(); hp.absarc(hole.x, 0, hole.r, 0, Math.PI * 2, true); sh.holes.push(hp); }
+                        const g = new T.ExtrudeGeometry(sh, { depth: Math.max(lz - 2 * r, 1e-5), bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 3, curveSegments: hole ? 16 : 3 });
+                        g.translate(0, 0, -(lz - 2 * r) / 2);
+                        return g;
+                    };
+                    const put = (g, m, xFromFront, y, zBot, lz) => {   // xFromFront: centre distance behind hdFrontX
+                        const o = new T.Mesh(g, m);
+                        o.position.set(hdFrontX - mir * xFromFront, y, zBot + lz / 2);
+                        nutHeadstockGroup.add(o);
+                        return o;
+                    };
+                    const zBase = STR_THICK * 0.9 - 2 * (nutTopZ - nutBotZ);   // the body runs back (away from the viewer) twice the nut's depth
+                    const plateTop = -STR_THICK * 0.6;          // strings rest just above the plate
+                    const zTop = STR_THICK * 0.9;               // block tops: just over the strings, well under the nut top
+                    const zIndent = zTop - 0.55 * HMM;           // shallow indent across the middle
+                    const groove = hdGroove;
+                    const postW = hdPostW;
+                    const yHi = Math.max(sY(0), sY(nStr - 1)), yLo = Math.min(sY(0), sY(nStr - 1));
+                    const yOutHi = yHi + groove * 0.5 + postW, yOutLo = yLo - groove * 0.5 - postW;
+                    const bev = 0.85 * HMM;                     // well-rounded outer edges
+                    const holeBev = 0.45 * HMM;                 // tighter edge on the countersunk piece so the screw hole stays open
+                    // one solid black-metal backing plate behind all the strings
+                    const bodyL = hdLen;                        // blocks run flat right to the far end
+                    const brR = 1.4 * HMM, brL = 2.2 * HMM;     // brass barrels: radius, length across the string
+                    const brZ = (zTop + zBase) / 2;             // barrels sit halfway down the body's depth, sunk below the strings
+                    const floorTop = brZ - brR * 0.55;
+                    put(rbox(hdLen, yOutHi - yOutLo, floorTop - zBase, bev * 0.6), hdMat, hdLen / 2, (yOutHi + yOutLo) / 2, zBase, floorTop - zBase);   // one backing plate under all the strings, ending with the blocks
+                    // cross-head hold-down screws, countersunk below the indent surface
+                    const screwX = hdFrontX - mir * (hdFrontL + hdMidL / 2);
+                    const csR = Math.min(2.4 * HMM, (S_GAP - groove) * 0.5 - 0.5 * HMM);   // countersink radius at the surface
+                    const headR = csR * 0.88, headH = 0.5 * HMM;
+                    const csFloor = zIndent - headH - 0.3 * HMM;                         // head top ends below the surface
+                    const screwHole = { x: screwX - (hdFrontX - mir * bodyL / 2), r: csR };
+                    const postBev = 1.5 * HMM;                  // the outer end pieces roll right round their edge, like the real part
+                    const block = (y0, y1, screwed, post) => {   // post: +1 / -1 = outer end piece, outer side at y1 / y0
+                        const w = y1 - y0, yc = (y0 + y1) / 2, eb = post ? postBev : bev;
+                        // on the end pieces the middle indent also wraps down over the outer side
+                        const ins = post ? (zTop - zIndent) : 0;
+                        const by0 = post < 0 ? y0 + ins : y0, by1 = post > 0 ? y1 - ins : y1;
+                        put(rbox(bodyL, by1 - by0, zIndent - zBase, screwed ? holeBev : eb, screwed ? screwHole : null), hdMat, bodyL / 2, (by0 + by1) / 2, zBase, zIndent - zBase);   // one body
+                        const capH = zTop - zBase;                                                                     // raised ends either side of the indent
+                        put(rbox(hdFrontL, w, capH, eb), hdMat, hdFrontL / 2, yc, zBase, capH);
+                        const backL = hdBackL;
+                        put(rbox(backL, w, capH, eb), hdMat, bodyL - backL / 2, yc, zBase, capH);
+                    };
+                    const screwBlocks = nStr >= 3 ? [0, nStr - 2] : [0];
+                    for (let i = 0; i < nStr - 1; i++) {
+                        const ya = Math.min(sY(i), sY(i + 1)), yb = Math.max(sY(i), sY(i + 1));
+                        block(ya + groove * 0.5, yb - groove * 0.5, screwBlocks.includes(i));
+                    }
+                    block(yHi + groove * 0.5, yOutHi, false, 1);
+                    block(yOutLo, yLo - groove * 0.5, false, -1);
+                    const csWallMat = new T.MeshStandardMaterial({ color: 0x0c0d10, metalness: 0.85, roughness: 0.3, envMap: env, envMapIntensity: 0.9, side: T.BackSide });
+                    for (const i of screwBlocks) {
+                        const yc = (sY(i) + sY(i + 1)) / 2;
+                        // countersink cone from the hole wall down to the seat the screw head sits in
+                        const coneTop = zIndent - holeBev, coneH = Math.max(coneTop - csFloor, 0.05 * HMM);
+                        const cone = new T.Mesh(new T.CylinderGeometry(csR - holeBev * 0.9, headR * 1.03, coneH, 28, 1, true), csWallMat);
+                        cone.rotation.x = Math.PI / 2;
+                        cone.position.set(screwX, yc, csFloor + coneH / 2);
+                        nutHeadstockGroup.add(cone);
+                        const seat = new T.Mesh(new T.CircleGeometry(csR, 28), hdDeep);
+                        seat.position.set(screwX, yc, csFloor - 0.01 * HMM);
+                        nutHeadstockGroup.add(seat);
+                        const head = new T.Mesh(new T.SphereGeometry(headR, 28, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), screwMat);
+                        head.rotation.x = Math.PI / 2;           // dome faces up (+Z)
+                        head.scale.set(1, headH / headR, 1);
+                        head.position.set(screwX, yc, csFloor);
+                        nutHeadstockGroup.add(head);
+                        for (const rot of [0, Math.PI / 2]) {    // recessed cross
+                            const slot = new T.Mesh(new T.BoxGeometry(headR * 1.15, headR * 0.26, headH * 0.5), recessMat);
+                            slot.rotation.z = rot;
+                            slot.position.set(screwX, yc, csFloor + headH * 0.85);
+                            nutHeadstockGroup.add(slot);
+                        }
+                    }
+                    // brass ball-end barrels at the far end of the grooves. Each real
+                    // string bends down from halfway between the screws and the nut into its barrel; the bend
+                    // shares the string's own material so colour and glow carry over.
+                    for (let st = 0; st < nStr; st++) {
+                        const bx = hdBackX + mir * brR * 0.2;   // seated in the groove ends at the far edge
+                        const sm = stringLines[st];
+                        for (const sd of [-1, 1]) {   // two brass halves; the string wraps round the middle
+                            const half = new T.Mesh(new T.CylinderGeometry(brR, brR, brL * 0.38, 24), brassMat);   // axis across the strings
+                            half.position.set(bx, sY(st) + sd * brL * 0.31, brZ);
+                            nutHeadstockGroup.add(half);
+                            const h = new T.Mesh(new T.CylinderGeometry(brR * 0.42, brR * 0.42, 0.05 * HMM, 16), brassHole);
+                            h.position.set(bx, sY(st) + sd * (brL / 2 + 0.01 * HMM), brZ);
+                            nutHeadstockGroup.add(h);
+                        }
+                        if (sm) {   // thinner coloured wrap through the middle of the barrel
+                            const wrap = new T.Mesh(new T.CylinderGeometry(brR * 0.8, brR * 0.8, brL * 0.25, 20), sm.material);
+                            wrap.position.set(bx, sY(st), brZ);
+                            wrap.renderOrder = sm.renderOrder;
+                            nutHeadstockGroup.add(wrap);
+                        }
+                        if (sm) {
+                            const dx = bx - hdAnchorX, dz = brZ - 0;
+                            const len = Math.hypot(dx, dz);
+                            const bend = new T.Mesh(new T.BoxGeometry(len + STR_THICK, STR_THICK, STR_THICK), sm.material);
+                            bend.position.set((hdAnchorX + bx) / 2, sY(st), dz / 2);
+                            bend.rotation.y = Math.atan2(-dz, dx);
+                            bend.renderOrder = sm.renderOrder;
+                            nutHeadstockGroup.add(bend);
+                            // black-metal support in the groove right under the string: level from the
+                            // front of the head to the bend, then a ramp down to just before the barrel
+                            const supH = 2.0 * HMM, gw = groove * 0.98;
+                            const flatL = Math.abs(hdFrontX - hdAnchorX);
+                            if (flatL > 1e-6) {
+                                const fl = new T.Mesh(new T.BoxGeometry(flatL, gw, supH), hdMat);
+                                fl.position.set((hdFrontX + hdAnchorX) / 2, sY(st), -STR_THICK * 0.5 - supH / 2);
+                                nutHeadstockGroup.add(fl);
+                            }
+                            const rampL = Math.max(len - brR * 1.1, 0.1 * HMM);
+                            const ux = dx / len, uz = dz / len;   // along the bend
+                            const nx = -uz, nz = ux;              // normal pointing up out of the slope (mir-safe: nz > 0 when dx > 0)
+                            const sgn = nz >= 0 ? 1 : -1;
+                            const off = STR_THICK * 0.5 + supH / 2;
+                            const rp = new T.Mesh(new T.BoxGeometry(rampL, gw, supH), hdMat);
+                            rp.position.set(hdAnchorX + ux * rampL / 2 - sgn * nx * off, sY(st), uz * rampL / 2 - sgn * nz * off);
+                            rp.rotation.y = Math.atan2(-dz, dx);
+                            nutHeadstockGroup.add(rp);
+                        }
                     }
                 }
-                const row = xs + 1;
-                for (let j = 0; j < ys; j++) {
-                    for (let i = 0; i < xs; i++) {
-                        const a = j * row + i;
-                        const b = a + row;
-                        idxR.push(a, b, a + 1, b, b + 1, a + 1);
-                    }
-                }
-                const rampGeo = new T.BufferGeometry();
-                rampGeo.setAttribute('position', new T.BufferAttribute(posR, 3));
-                rampGeo.setIndex(idxR);
-                rampGeo.computeVertexNormals();
-                nutHeadstockGroup.add(new T.Mesh(rampGeo, mapleMat));
 
-                const boneMat = new T.MeshStandardMaterial({
-                    color: nutBase, roughness: 0.38, metalness: 0.02,
-                });
-                const boneTop = new T.MeshStandardMaterial({
-                    color: nutHi, roughness: 0.32, metalness: 0.02,
-                });
-                const grooveMat = new T.MeshStandardMaterial({
-                    color: nutGro, roughness: 0.85, metalness: 0,
-                });
-
-                const nutBody = new T.Mesh(
-                    new T.BoxGeometry(nutLenX, nutH, nutD),
-                    boneMat,
-                );
-                nutBody.position.set(nutXC, yMidN, nutZc);
-                nutHeadstockGroup.add(nutBody);
-
-                const crownR = nutLenX * 0.52;
-                const crownSeg = new T.CylinderGeometry(
-                    crownR, crownR, nutLenX * 0.92, 20, 1, true,
-                    Math.PI * 0.08, Math.PI * 0.42,
-                );
-                const crown = new T.Mesh(crownSeg, boneTop);
-                crown.rotation.z = Math.PI * 0.5;
-                crown.position.set(
-                    nutXC,
-                    yMidN + nutHalfH - 0.02 * K,
-                    nutZc + nutD * 0.22,
-                );
-                nutHeadstockGroup.add(crown);
-
-                const slotDrop = 0.11 * K;
-                const slotHalfW = STR_THICK * 1.15;
-                const slotZ = nutZc + nutD * 0.12;
-                for (let st = 0; st < nStr; st++) {
-                    const gr = new T.Mesh(
-                        new T.BoxGeometry(slotHalfW * 2, slotDrop, nutD * 0.42),
-                        grooveMat,
-                    );
-                    gr.position.set(nutXC, sY(st), slotZ);
-                    nutHeadstockGroup.add(gr);
+                // Nut: bone-white, taller than the strings and the head, with an open
+                // slot for each string so the strings pass through it below its top.
+                const boneMat = new T.MeshStandardMaterial({ color: nutBase, roughness: 0.38, metalness: 0.02 });
+                const boneTop = new T.MeshStandardMaterial({ color: nutHi, roughness: 0.32, metalness: 0.02 });
+                const slotBot = -STR_THICK * 0.5;
+                const nutBase0 = new T.Mesh(new T.BoxGeometry(nutLenX, nutH, slotBot - nutBotZ), boneMat);
+                nutBase0.position.set(nutXC, yMidN, (slotBot + nutBotZ) / 2);
+                nutHeadstockGroup.add(nutBase0);
+                const slotW = STR_THICK * 1.5;
+                const ys = [];
+                for (let st = 0; st < nStr; st++) ys.push(sY(st));
+                ys.sort((p, q) => p - q);
+                const edges = [yMidN - nutHalfH];
+                for (const y of ys) edges.push(y - slotW / 2, y + slotW / 2);
+                edges.push(yMidN + nutHalfH);
+                for (let e = 0; e < edges.length; e += 2) {
+                    const y0 = edges[e], y1 = edges[e + 1];
+                    const pc = new T.Mesh(new T.BoxGeometry(nutLenX, y1 - y0, nutTopZ - slotBot), boneTop);
+                    pc.position.set(nutXC, (y0 + y1) / 2, (nutTopZ + slotBot) / 2);
+                    nutHeadstockGroup.add(pc);
                 }
                 nutHeadstockGroup.visible = nutHeadstockVisible;
                 fretG.add(nutHeadstockGroup);
@@ -12124,9 +12223,9 @@ var __FL = window.__FL = window.__FL || {};
                         ['lookAhead', 'Look-ahead (measures)', 'LookAhead'], ['camPan', 'Pan speed (left = slower)', 'CamPan'], ['anticip', 'Anticipation (0 = off)', 'Anticip'], ['bloom', 'Bloom (0 = off)', 'Bloom'], ['hitShift', 'Hit window shift (left = earlier)', 'HitShift'], ['camPlaceX', 'Placement left / right', 'CamPlaceX'], ['camPlaceY', 'Placement up / down', 'CamPlaceY']];
             _b3dBtn = document.createElement('button');
             _b3dBtn.type = 'button';
-            _b3dBtn.textContent = '\uD83C\uDFA5 Camera v0.7.13';
-            _b3dBtn.title = 'Camera controls: zoom, tilt, placement';
-            _b3dBtn.style.cssText = 'position:fixed;z-index:2147482000;pointer-events:auto;padding:6px 14px;border-radius:8px;border:1px solid #ffb84d;background:rgba(30,22,8,0.9);color:#ffd27a;font:600 13px system-ui,sans-serif;cursor:pointer';
+            _b3dBtn.textContent = '\u2699 Settings';
+            _b3dBtn.title = 'Settings: zoom, tilt, placement';
+            _b3dBtn.style.cssText = 'position:fixed;z-index:2147482000;pointer-events:auto;padding:3px 9px;border-radius:6px;border:1px solid #444;background:rgba(20,20,32,0.75);color:#cbd5e1;font:12px system-ui,sans-serif;cursor:pointer';
             _b3dPanel = document.createElement('div');
             _b3dPanel.style.cssText = 'position:fixed;z-index:2147482000;pointer-events:auto;display:none;width:240px;padding:10px;border-radius:8px;border:1px solid #444;background:rgba(14,14,24,0.92);color:#cbd5e1;font:12px system-ui,sans-serif';
             const _hd = document.createElement('div');
@@ -13160,7 +13259,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
     const FLAM_GRACE_SCALE = 0.55;
 
     // How many seconds of upcoming notes are visible at once.
-    const AHEAD = 3.2;
+    // Lane length slider (drum Settings panel): seconds of notes visible. Persisted; default 3.2.
+    let AHEAD = (() => { try { const v = parseFloat(localStorage.getItem('drum_4l_lane_len_v1')); if (Number.isFinite(v)) return Math.min(6, Math.max(1.5, v)); } catch (_) {} return 3.2; })();
     // Camera look-target depth (fraction of the visible window) — stock.
     const LOOK_F = 0.45;
     // Pull the whole camera rig (position + look target) back along the
@@ -14450,6 +14550,15 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         try { const v = localStorage.getItem(LS_BOARD); return BOARD_STYLES.includes(v) ? v : 'wood'; } catch (_) { return 'wood'; }
     }
     window.drum4LGetBoard = _boardStyle;
+    const LS_GEM_SIZE = 'drum_4l_gem_size';
+    window.drum4LGetGemSize = function () {
+        try { const v = parseFloat(localStorage.getItem(LS_GEM_SIZE)); return Number.isFinite(v) ? Math.min(1.2, Math.max(0.3, v)) : 1; } catch (_) { return 1; }
+    };
+    window.drum4LSetGemSize = function (v) {
+        const c = Math.min(1.2, Math.max(0.3, Number(v) || 1));
+        try { localStorage.setItem(LS_GEM_SIZE, String(c)); } catch (_) {}
+        window.dispatchEvent(new CustomEvent('drum_4l:settings', { detail: { gemSize: c } }));
+    };
     window.drum4LSetBoard = function (v) {
         if (!BOARD_STYLES.includes(v)) return;
         try { localStorage.setItem(LS_BOARD, v); } catch (_) {}
@@ -14520,7 +14629,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             const gs = localStorage.getItem(LS_KEYS.gemStyle);
             if (gs && GEM_STYLES.includes(gs)) gemStyle = gs;
         } catch (_) { /* localStorage unavailable — use defaults */ }
-        return { palette, pattern, cameraAngle, gemStyle };
+        return { palette, pattern, cameraAngle, gemStyle, gemSize: window.drum4LGetGemSize() };
     }
 
     // Expose setters so settings.html can poke a live preview without a
@@ -14540,6 +14649,34 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         if (!DEMO_PATTERNS[id]) return;
         try { localStorage.setItem(LS_KEYS.pattern, id); } catch (_) {}
         window.dispatchEvent(new CustomEvent('drum_4l:settings', { detail: { pattern: id } }));
+    };
+    // Drum camera zoom / placement (0..1, 0.5 = stock). Read live every frame by applyCamera().
+    const LS_CAM = { zoom: 'drum_4l_cam_zoom_v1', x: 'drum_4l_cam_x_v1', y: 'drum_4l_cam_y_v1' };
+    const _drumCam = { zoom: 0.5, x: 0.5, y: 0.5 };
+    for (const k of Object.keys(LS_CAM)) { try { const n = parseFloat(localStorage.getItem(LS_CAM[k])); if (Number.isFinite(n)) _drumCam[k] = Math.min(1, Math.max(0, n)); } catch (_) {} }
+    window.drum4LGetCam = function (k) { return _drumCam[k]; };
+    window.drum4LSetCam = function (k, v) {
+        if (!(k in LS_CAM)) return;
+        const n = Math.min(1, Math.max(0, Number(v)));
+        if (!Number.isFinite(n)) return;
+        _drumCam[k] = n;
+        try { localStorage.setItem(LS_CAM[k], String(n)); } catch (_) {}
+    };
+    window.drum4LGetLaneLength = function () { return AHEAD; };
+    let _laneLenTimer = null;
+    window.drum4LSetLaneLength = function (sec) {
+        const n = Math.min(6, Math.max(1.5, Number(sec)));
+        if (!Number.isFinite(n)) return;
+        AHEAD = n;
+        try { localStorage.setItem('drum_4l_lane_len_v1', String(n)); } catch (_) {}
+        // Floor / backboard are built from AHEAD: rebuild the scene (debounced) via the existing kit-change path.
+        if (_laneLenTimer) clearTimeout(_laneLenTimer);
+        _laneLenTimer = setTimeout(() => { _laneLenTimer = null; try { window.dispatchEvent(new CustomEvent('drum_4l:kit')); } catch (_) {} }, 180);
+    };
+    window.drum4LGetCameraAngle = function () { try { const v = parseFloat(localStorage.getItem(LS_KEYS.cameraAngle)); if (Number.isFinite(v)) return Math.min(1, Math.max(0, v)); } catch (_) {} return 0.35; };
+    window.drum4LGetFx = function (key) {
+        try { const v = localStorage.getItem(FX_LS_PREFIX + key); if (v !== null) { const n = parseFloat(v); if (Number.isFinite(n)) return n; } } catch (_) {}
+        return FX_DEFAULTS[key];
     };
     window.drum4LSetCameraAngle = function (v) {
         const c = Math.min(1, Math.max(0, Number(v) || 0));
@@ -14573,7 +14710,9 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         streakFx: true,   // consecutive-hit escalation (bigger spark bursts)
         cinematic: true,  // rebalanced lighting (dimmer ambient, stronger key)
         glow: 0.5,        // 0–1 emissive multiplier (0.5 = the stock look)
+        chromeGlow: 0.3,  // 0-1 soft glow on the chrome edge rails
         vibrancy: 0.85,   // lane stripe / halo / ghost opacity strength
+        ghostOpacity: 0.35, // 0-1: how solid ghost notes and their halo are
         scoreFx: true,    // 2D overlay: +N pops, combo rings, streak-break wash
         bgIntensity: 0.5, // background-ambience density/strength
         bgReactive: true, // background reacts to the audio analyser
@@ -15090,12 +15229,13 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             parent.appendChild(_hudEl);
             _calibBtn = document.createElement('button');
             _calibBtn.type = 'button';
-            _calibBtn.textContent = '⏱ Calibrate';
-            _calibBtn.title = 'Drum timing calibration: hit along to a click';
+            _calibBtn.textContent = '\u2699 Settings';
+            _calibBtn.title = 'Settings: camera, lane length, effects, calibration';
             _calibBtn.style.cssText = 'position:fixed;z-index:2147482000;pointer-events:auto;padding:3px 9px;border-radius:6px;border:1px solid #444;background:rgba(20,20,32,0.75);color:#cbd5e1;font:12px system-ui,sans-serif;cursor:pointer';
             _calibBtn.addEventListener('pointerdown', (e) => e.stopPropagation(), true);
-            _calibBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); _openCalibrator(parent); }, true);
+            _calibBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (_drumPanel) _drumPanel.style.display = _drumPanel.style.display === 'none' ? 'block' : 'none'; }, true);
             document.body.appendChild(_calibBtn);
+            _buildDrumPanel();
             _placeCalibBtn();
             _calibBtnTimer = setInterval(_placeCalibBtn, 500);
             _refreshHud();
@@ -15107,13 +15247,85 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             const show = r.width > 0 && r.height > 0;
             _calibBtn.style.display = show ? '' : 'none';
             _calibBtn.style.left = Math.round(r.left + 14) + 'px';
-            _calibBtn.style.top = Math.round(r.top + 180) + 'px';
+            _calibBtn.style.top = Math.round(r.bottom - 120) + 'px';
+            if (_drumPanel) {
+                if (!show) _drumPanel.style.display = 'none';
+                _drumPanel.style.left = Math.round(r.left + 14) + 'px';
+                _drumPanel.style.top = Math.max(4, Math.round(r.bottom - 120 - _drumPanel.offsetHeight - 6)) + 'px';
+            }
+        }
+
+        // Settings panel (styled/placed like the guitar's Better 3D Views panel).
+        let _drumPanel = null, _drumPanelDocHandler = null, _drumPanelKeyHandler = null;
+        function _buildDrumPanel() {
+            if (_drumPanel) return;
+            const P = document.createElement('div');
+            _drumPanel = P;
+            P.style.cssText = 'position:fixed;z-index:2147482000;pointer-events:auto;display:none;width:240px;max-height:80vh;overflow-y:auto;padding:10px;border-radius:8px;border:1px solid #444;background:rgba(14,14,24,0.92);color:#cbd5e1;font:12px system-ui,sans-serif';
+            const hd = document.createElement('div');
+            hd.textContent = 'Drum Highway';
+            hd.style.cssText = 'font-weight:600;margin-bottom:8px;color:#ffd27a';
+            P.appendChild(hd);
+            const sliders = [];
+            const addSlider = (label, get, set, disp, def) => {
+                const row = document.createElement('div'); row.style.marginBottom = '8px';
+                const lab = document.createElement('div'); const val = document.createElement('span');
+                val.style.cssText = 'float:right;opacity:.7;font-family:monospace';
+                lab.textContent = label; lab.appendChild(val);
+                const inp = document.createElement('input'); inp.type = 'range'; inp.min = '0'; inp.max = '1'; inp.step = '0.01'; inp.style.width = '100%';
+                const sync = () => { inp.value = get(); val.textContent = disp(Number(inp.value)); };
+                sync();
+                inp.addEventListener('input', () => { set(Number(inp.value)); val.textContent = disp(Number(inp.value)); });
+                row.appendChild(lab); row.appendChild(inp); P.appendChild(row);
+                sliders.push({ sync, reset: () => { set(def); sync(); } });
+            };
+            const f2 = (x) => x.toFixed(2);
+            addSlider('Lane length (seconds ahead)', () => (window.drum4LGetLaneLength() - 1.5) / 4.5, (v) => window.drum4LSetLaneLength(1.5 + 4.5 * v), (x) => (1.5 + 4.5 * x).toFixed(1) + ' s', (3.2 - 1.5) / 4.5);
+            addSlider('Gem size (toms / cymbals)', () => (window.drum4LGetGemSize() - 0.3) / 0.9, (v) => window.drum4LSetGemSize(0.3 + 0.9 * v), (x) => Math.round(30 + 90 * x) + '%', (1 - 0.3) / 0.9);
+            addSlider('Chrome glow', () => window.drum4LGetFx('chromeGlow'), (v) => window.drum4LSetFx('chromeGlow', v), (x) => Math.round(x * 100) + '%', FX_DEFAULTS.chromeGlow);
+            addSlider('Ghost opacity', () => window.drum4LGetFx('ghostOpacity'), (v) => window.drum4LSetFx('ghostOpacity', v), f2, FX_DEFAULTS.ghostOpacity);
+            const addCheck = (label, title, get, set) => {
+                const row = document.createElement('label');
+                row.style.cssText = 'display:block;margin:0 0 8px;cursor:pointer'; if (title) row.title = title;
+                const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!get(); cb.style.marginRight = '6px';
+                cb.addEventListener('change', () => set(cb.checked));
+                row.appendChild(cb); row.appendChild(document.createTextNode(label)); P.appendChild(row);
+            };
+            addCheck('Show hit window band', '', () => window.drum4LGetShowHitWindow(), (on) => window.drum4LSetShowHitWindow(on));
+            addCheck('Show FPS', '', () => _fpsOn, (on) => { _fpsOn = on; try { localStorage.setItem(LS_SHOW_FPS, on ? '1' : '0'); } catch (_) {} _fpsApply(); });
+            addCheck('Performance mode', 'Lower resolution and fewer lights for a higher frame rate (slightly changes the look)', () => _perfOn, (on) => {
+                _perfOn = on; try { localStorage.setItem(LS_PERF, on ? '1' : '0'); } catch (_) {}
+                _instances.forEach((i) => { try { i.resize(); } catch (_) {} });
+            });
+            const cRow = document.createElement('div');
+            cRow.style.cssText = 'margin:0 0 8px;padding-top:6px;border-top:1px solid #333';
+            const cLab = document.createElement('div'); cLab.textContent = 'Calibration'; cRow.appendChild(cLab);
+            const bstyle = 'margin:4px 6px 0 0;padding:3px 10px;border-radius:6px;border:1px solid #555;background:#222;color:#cbd5e1;cursor:pointer';
+            const mk = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = bstyle; b.addEventListener('click', () => { P.style.display = 'none'; fn(); }); cRow.appendChild(b); return b; };
+            mk('\u23F1 Calibrate audio', () => _openCalibrator(null, 'audio'));
+            mk('\uD83C\uDFAC Calibrate video', () => _openVideoCalib());
+            P.appendChild(cRow);
+            const rst = document.createElement('button'); rst.type = 'button'; rst.textContent = 'Reset';
+            rst.style.cssText = 'padding:2px 10px;border-radius:6px;border:1px solid #555;background:#222;color:#cbd5e1;cursor:pointer';
+            rst.addEventListener('click', () => sliders.forEach((x) => x.reset()));
+            P.appendChild(rst);
+            P.addEventListener('pointerdown', (e) => e.stopPropagation());
+            document.body.appendChild(P);
+            // Close on outside click or Escape.
+            _drumPanelDocHandler = (e) => { if (_drumPanel && _drumPanel.style.display !== 'none' && !_drumPanel.contains(e.target) && e.target !== _calibBtn) _drumPanel.style.display = 'none'; };
+            _drumPanelKeyHandler = (e) => { if (e.key === 'Escape' && _drumPanel) _drumPanel.style.display = 'none'; };
+            document.addEventListener('pointerdown', _drumPanelDocHandler, true);
+            document.addEventListener('keydown', _drumPanelKeyHandler, true);
         }
 
         function _removeHud() {
             if (_calibBtnTimer) { clearInterval(_calibBtnTimer); _calibBtnTimer = null; }
             if (_calibBtn && _calibBtn.parentNode) _calibBtn.parentNode.removeChild(_calibBtn);
             _calibBtn = null;
+            if (_drumPanelDocHandler) { document.removeEventListener('pointerdown', _drumPanelDocHandler, true); _drumPanelDocHandler = null; }
+            if (_drumPanelKeyHandler) { document.removeEventListener('keydown', _drumPanelKeyHandler, true); _drumPanelKeyHandler = null; }
+            if (_drumPanel && _drumPanel.parentNode) _drumPanel.parentNode.removeChild(_drumPanel);
+            _drumPanel = null;
             if (_calibEl && _calibEl.parentNode) _calibEl.parentNode.removeChild(_calibEl);
             _calibEl = null;
             _calibSink = null;
@@ -15651,6 +15863,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (detail.pattern && DEMO_PATTERNS[detail.pattern]) {
                 settings.pattern = detail.pattern;
             }
+            if (typeof detail.gemSize === 'number') settings.gemSize = detail.gemSize;
             if (detail.gemStyle && GEM_STYLES.includes(detail.gemStyle)) {
                 settings.gemStyle = detail.gemStyle;   // notes rebuild every frame
             }
@@ -15675,6 +15888,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     if (mSnareStripe) mSnareStripe.emissiveIntensity = 0.5 * _glowMul();
                 }
                 if ('vibrancy' in detail.fx) _applyVibrancy();
+                if ('chromeGlow' in detail.fx) _applyChromeGlow();
                 if ('bgIntensity' in detail.fx) _bgMountStyle();
             }
             if (detail.theme && BG_THEMES[detail.theme]) {
@@ -16259,7 +16473,9 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             scene = new T.Scene();
             const themeCols = _bgThemeColors(_theme);
             scene.background = new T.Color(themeCols.clear);
-            scene.fog = new T.Fog(themeCols.fog, FOG_START, FOG_END);
+            // Fog fade scales with lane length so the far fade looks the same at every length (identical at the 3.2 s default).
+            const _fogScale = AHEAD / 3.2, _fogEnd = FOG_END * _fogScale;
+            scene.fog = new T.Fog(themeCols.fog, FOG_START * _fogScale, _fogEnd);
             if (ren) ren.setClearColor(themeCols.clear, 1);
 
             // Studio environment map: emissive-strip room baked through
@@ -16270,7 +16486,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             _envRT = _makeStudioEnv(T, ren);
             if (_envRT) scene.environment = _envRT.texture;
 
-            cam = new T.PerspectiveCamera(60, 16 / 9, 0.1, 1000 * K);
+            cam = new T.PerspectiveCamera(60, 16 / 9, 0.1, 2000 * K);
             positionCamera();
 
             lights = new T.Group();
@@ -16366,7 +16582,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 const _padFit = (() => {
                     try {
                         const a = settings.cameraAngle, h = (45 + 180 * a) * K, d = (60 + 60 * (1 - a)) * K + CAM_PULL;
-                        const lz = -AHEAD * TS * LOOK_F + CAM_PULL, len = Math.hypot(h, lz - d);
+                        const lz = -3.2 * TS * LOOK_F + CAM_PULL, len = Math.hypot(h, lz - d);
                         const depth = (y, z) => ((y - h) * (-h) + (z - d) * (lz - d)) / len;
                         const yP = STRIKE_TOP + 0.15 * K, yB = -0.3 * K;
                         const t = (h - yB) / (h - yP), zB = d + t * (0 - d);
@@ -16627,7 +16843,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 mCymRim = new T.MeshBasicMaterial({ color: 0xd8dce4, transparent: true, opacity: 0.75 });
             }
             gKickBar = new T.BoxGeometry(KICK_W, KICK_H, KICK_D, 96, 1, 1);   // x-segments so the board arch bends it
-            gAccentRing = new T.RingGeometry(DISC_R_BASE * 1.0, DISC_R_BASE * 1.1, 32);
+            gAccentRing = new T.RingGeometry(DISC_R_BASE * 1.15, DISC_R_BASE * 1.4, 32);
             gGhostRing = new T.RingGeometry(DISC_R_BASE * 0.55, DISC_R_BASE * 0.75, 24);
             gSnareStripe = new T.BoxGeometry(DISC_R_BASE * 1.9, 0.25 * K, 0.4 * K);
             gBellDot = new T.CircleGeometry(CYMBAL_R * 0.3, 16);
@@ -16785,7 +17001,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             _camBaseH = h;
             _camBaseD = d + CAM_PULL;
             cam.position.set(0, h, d + CAM_PULL);
-            cam.lookAt(0, 0, -AHEAD * TS * LOOK_F + CAM_PULL);
+            cam.lookAt(0, 0, -3.2 * TS * LOOK_F + CAM_PULL);
         }
 
         /**
@@ -16809,7 +17025,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (_camBaseH == null) return;               // before first positionCamera()
             const _dip = (_kickPulse > 0.001) ? (0.8 * K * _kickPulse * fx.hitFx) : 0;
             let _cx = 0, _cy = _camBaseH - _dip, _cz = _camBaseD;
-            let _lx = 0, _ly = 0, _lz = -AHEAD * TS * LOOK_F + CAM_PULL;
+            let _lx = 0, _ly = 0, _lz = -3.2 * TS * LOOK_F + CAM_PULL;
             const _fc = _freeCamFor(highwayCanvas);
             if (_fc && _fc.enabled) {
                 const _dm = Number.isFinite(_fc.distMul) ? _fc.distMul : 1;
@@ -16830,6 +17046,12 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             cam.lookAt(_lx, _ly, _lz);
         }
 
+        let _railGlowMats = [], _railMat = null;
+        function _applyChromeGlow() {
+            const g = Math.min(1, Math.max(0, Number(fx.chromeGlow) || 0));
+            for (const m of _railGlowMats) m.opacity = 0.35 * g;
+            if (_railMat) _railMat.emissiveIntensity = 0.5 + 1.2 * g;
+        }
         function buildLanes(_floorW, floorD) {
             laneGroup = new T.Group();
             laneStripeMats = [];
@@ -16855,8 +17077,10 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 }
                 // Polished chrome edge rails, with a rounded top roll that
                 // catches a highlight line down the whole highway.
+                _railGlowMats = []; _railMat = null;
                 const rm = new T.MeshStandardMaterial({ color: 0xeef1f6, metalness: 1.0, roughness: 0.12, envMapIntensity: 2.4,
                                                         emissive: 0x1c1e22, emissiveIntensity: 0.5 });
+                _railMat = rm; _applyChromeGlow();
                 // Fully curved oval tube (not a flat-sided block) so every face
                 // catches the studio env like the strike bar's chrome tubes.
                 const rg = new T.CylinderGeometry(RAIL_W * 0.5, RAIL_W * 0.5, floorD, 24);
@@ -16867,6 +17091,14 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     r.scale.y = RAIL_H / RAIL_W;
                     r.position.set(edgeX + side * RAIL_W / 2, RAIL_H / 2 - 0.3 * K, -floorD / 2 + BEHIND * TS);
                     laneGroup.add(r);
+                    // Soft additive glow shell around the rail (Chrome glow slider).
+                    const gm = new T.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false });
+                    const gl = new T.Mesh(rg, gm);
+                    gl.scale.set(3.2, (RAIL_H / RAIL_W) * 1.5, 3.2);
+                    gl.position.copy(r.position);
+                    gl.renderOrder = 2;
+                    laneGroup.add(gl);
+                    _railGlowMats.push(gm);
                 }
             }
             for (let i = 0; i < LANE_COUNT; i++) {
@@ -16966,7 +17198,48 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
 
         /* -- per-frame note rendering ----------------------------------- */
 
+        function _ghostOp() { const v = Number(fx.ghostOpacity); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.35; }
+        // Ghost notes: translucent per-note copies of every material (note + halo).
+        function _ghostify(group) {
+            const op = _ghostOp(), cache = new Map();
+            group.traverse((ch) => {
+                if (!ch.isMesh || !ch.material) return;
+                let m = cache.get(ch.material);
+                if (!m) {
+                    m = ch.material.clone(); m.transparent = true; m.opacity = op;
+                    m.userData = Object.assign({}, m.userData, { transient: true, isGhostRing: true });
+                    cache.set(ch.material, m);
+                }
+                ch.material = m;
+            });
+        }
+        // Ghost halo: lies flat on the drum head / cymbal face (same plane, hugging the
+        // note's outline) with a soft additive glow ring around it.
+        function _ghostHalo(group, y, sx, sz) {
+            sx *= 0.8; sz *= 0.8;   // halo 20% smaller
+            const halo = new T.Mesh(gAccentRing, mAccentRing);
+            halo.rotation.x = -Math.PI / 2;
+            halo.position.y = y;
+            halo.scale.set(sx, sz, 1);
+            group.add(halo);
+            _ghostify(group);
+            halo.material.opacity *= 0.7 * 0.6;   // ring 30% more translucent than the note
+            const gm = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 * 0.7 * 0.6 * _ghostOp(),
+                blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+            gm.userData.transient = true;
+            const glow = new T.Mesh(gAccentRing, gm);
+            glow.rotation.x = -Math.PI / 2;
+            glow.position.y = y - 0.01 * K;
+            glow.scale.set(sx * 1.14, sz * 1.14, 1);
+            group.add(glow);
+        }
         function buildNoteMesh(lane, variant, open, cym, sub) {
+            const g = _buildNoteMeshRaw(lane, variant, open, cym, sub);
+            const gs = settings.gemSize || 1;
+            if (gs !== 1 && LANES[lane].kind !== 'kick') g.scale.multiplyScalar(gs);
+            return g;
+        }
+        function _buildNoteMeshRaw(lane, variant, open, cym, sub) {
             const laneCfg = LANES[lane];
             const group = new T.Group();
             const kind = laneCfg.kind === 'kick' ? 'kick' : (cym ? 'cymbal' : 'drum');
@@ -17056,11 +17329,9 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 }
 
                 if (variant === 'ghost') {   // ring marks quiet (ghost) notes only
-                    const halo = new T.Mesh(gAccentRing, mAccentRing);
-                    halo.rotation.x = -Math.PI / 2;
-                    halo.position.y = DISC_H * 0.6;
-                    halo.scale.setScalar(1.0);
-                    group.add(halo);
+                    // Same oval + tilt as the cymbal halo (cymbal-gem footprint), on every drum.
+                    const k = CYMBAL_R * 1.1 / (DISC_R_BASE * 1.15);
+                    _ghostHalo(group, ((settings.gemStyle === 'bar' ? SHELL_H : DISC_H) * 0.5 + 0.9 * K) * 1.2, scale * ((LANE_GAP * 0.86 / 2) / CYMBAL_R) * k, scale * 0.6 * k);
                 }
                 return group;
             }
@@ -17097,11 +17368,9 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     group.add(dot);
                 }
                 if (variant === 'ghost') {   // ring marks quiet (ghost) notes only
-                    const halo = new T.Mesh(gAccentRing, mAccentRing);
-                    halo.rotation.x = -Math.PI / 2;
-                    halo.position.y = CYMBAL_H * 0.55;
-                    halo.scale.setScalar(1.0);
-                    group.add(halo);
+                    const sxc = (LANE_GAP * 0.86 / 2) / CYMBAL_R;
+                    const k = CYMBAL_R * 1.1 / (DISC_R_BASE * 1.15);
+                    _ghostHalo(group, (CYMBAL_H * 0.5 + 0.9 * K) * 0.9, scale * sxc * k, scale * 0.6 * k);   // oval, matches the cymbal gem
                 }
                 return group;
             }
@@ -17412,7 +17681,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         let _notePoolTok = '';
         function _poolDrain() { _notePool.forEach((a) => a.forEach(disposeMeshTree)); _notePool.clear(); }
         function _recycleNotes() {
-            const tok = settings.palette + '|' + settings.gemStyle;
+            const tok = settings.palette + '|' + settings.gemStyle + '|' + settings.gemSize + '|' + _ghostOp();
             const stale = tok !== _notePoolTok;
             if (stale) { _poolDrain(); _notePoolTok = tok; }
             const ch = notesGroup.children;
