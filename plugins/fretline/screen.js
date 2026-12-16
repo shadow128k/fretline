@@ -1,6 +1,6 @@
 // FL_BUILD: bump on EVERY edit so a stale (not reloaded) file is obvious on screen.
 (function () {
-    const FL_BUILD = 'fl-20261216-15';
+    const FL_BUILD = 'fl-20261216-16';
     window.__FL_BUILD = FL_BUILD;
     // True only when the host HUD (#player-hud / #hud-avoffset) is really visible. Split Screen fades #player-hud
     // to opacity 0 once playback starts and hides it in follower windows, so an in-flow counter would vanish.
@@ -14,6 +14,18 @@
             return h.getClientRects().length > 0;
         } catch (_) { return false; }
     };
+    // The host does not always destroy the renderer when you leave a song, so the FPS counter also
+    // removes itself once no visible canvas has drawn for 1.5s.
+    if (window.__flFpsWatch) clearInterval(window.__flFpsWatch);
+    window.__flFpsWatch = setInterval(function () {
+        const e = document.getElementById('fl-fps-el'), A = window.__flHostAdj;
+        if (!e || (A && performance.now() - (A.drawT || 0) < 1500)) return;
+        e.remove();
+        if (A) {
+            if (A.mo) { A.mo.disconnect(); A.mo = null; }
+            A.el = null; A.owner = null; A.ownerT = 0; A.ownerArea = 0; A.txt = ''; A.col = '';
+        }
+    }, 500);
     let refs = 0;
     window.__flBuildTag = function (on) {
         try {
@@ -2525,6 +2537,8 @@ var __FL = window.__FL = window.__FL || {};
             const A = _flHostAdj;
             const nowO = performance.now();
             if (on) {
+                if (!(area > 0)) return;   // hidden canvas (menu): don't show or keep alive
+                A.drawT = nowO;
                 // several plugin instances (split-screen panels etc.) share one counter: the largest on-screen panel owns it
                 if (A.owner !== _flMeId && A.owner && nowO - A.ownerT < 1500 && A.ownerArea >= area) return;
                 A.owner = _flMeId; A.ownerT = nowO; A.ownerArea = area;
@@ -18495,6 +18509,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             S.js = S.js ? S.js + ((now - t0) - S.js) * 0.05 : (now - t0);
             if (!on) { if (A.owner === _meD && A.el) { A.el.remove(); A.el = null; A.owner = null; } return; }
             const area = canvas ? (canvas.clientWidth || 0) * (canvas.clientHeight || 0) : 0;
+            if (!(area > 0)) return;   // hidden canvas (menu): don't show or keep alive
+            A.drawT = now;
             if (A.owner !== _meD && A.owner && now - A.ownerT < 1500 && A.ownerArea >= area) return;
             A.owner = _meD; A.ownerT = now; A.ownerArea = area;
             if (now - S.shownT > 250) { S.shown = S.ema; S.shownT = now; }

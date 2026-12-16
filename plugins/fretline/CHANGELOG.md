@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.0.5
+- The FPS readout no longer stays on screen in the menu.
 - Performance: ships the exact setup tested as fixing the frame rate, including a small frame-rate log stored on your computer only.
 
 ## 1.0.4
