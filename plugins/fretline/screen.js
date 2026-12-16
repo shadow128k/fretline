@@ -1,3 +1,45 @@
+// FL_BUILD: bump on EVERY edit so a stale (not reloaded) file is obvious on screen.
+(function () {
+    const FL_BUILD = 'fl-20261216-14';
+    window.__FL_BUILD = FL_BUILD;
+    // True only when the host HUD (#player-hud / #hud-avoffset) is really visible. Split Screen fades #player-hud
+    // to opacity 0 once playback starts and hides it in follower windows, so an in-flow counter would vanish.
+    window.__flHudOk = function () {
+        try {
+            const av = document.getElementById('hud-avoffset');
+            if (!av || !av.parentNode) return false;
+            const h = document.getElementById('player-hud') || av.parentNode;
+            const cs = getComputedStyle(h);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.9) return false;
+            return h.getClientRects().length > 0;
+        } catch (_) { return false; }
+    };
+    let refs = 0;
+    window.__flBuildTag = function (on) {
+        try {
+            if (on) {
+                if (refs++ === 0) console.log('[fretline] build ' + FL_BUILD);
+                if (!document.getElementById('fl-build-tag') && document.body) {
+                    const e = document.createElement('div');
+                    e.id = 'fl-build-tag'; e.textContent = FL_BUILD;
+                    e.style.cssText = 'position:fixed;left:8px;bottom:4px;z-index:2147482000;pointer-events:none;font:10px ui-monospace,Menlo,Consolas,monospace;color:rgba(200,200,220,0.45)';
+                    document.body.appendChild(e);
+                }
+            } else if (refs > 0 && --refs === 0) {
+                const e = document.getElementById('fl-build-tag'); if (e) e.remove();
+                // last Fretline view gone (back at the main menu): drop the FPS counter, its observer and owner state.
+                // The counter only updates from the renderers' draw(), so nothing runs there once they are destroyed.
+                const A = window.__flHostAdj;
+                if (A) {
+                    if (A.mo) { try { A.mo.disconnect(); } catch (_) {} A.mo = null; }
+                    if (A.el) { A.el.remove(); A.el = null; }
+                    const f = document.getElementById('fl-fps-el'); if (f) f.remove();
+                    A.owner = null; A.ownerT = 0; A.ownerArea = 0; A.txt = ''; A.col = ''; A.hudOk = undefined;
+                }
+            }
+        } catch (_) {}
+    };
+})();
 // Fretline - drums + guitar highway in one plugin (AGPL-3.0).
 // Merge of 4-Lane Drum Highway 0.9.14 (drum_highway_4lane) and Better 3D Views
 // 0.7.13 (better_3d_views). Each code base keeps its own IIFE scope, its own
@@ -11,6 +53,20 @@ var __FL = window.__FL = window.__FL || {};
 // its .index. Splitscreen uses the array POSITION as the id, so a panel shows
 // one arrangement name and loads another. Hand Splitscreen the list in .index
 // order so position == id. Idempotent; only changes getSongInfo()'s copy.
+    // fretline: see-through double-sided materials are drawn twice by three.js, and it
+    // recompiles their settings on each pass. One pass looks the same on flat shapes.
+    // Always on (no setting): the back of these shapes is never seen.
+    window._flFastMats = function (sc) {
+        const u = sc.userData;
+        if ((u.flFast = (u.flFast || 0) + 1) % 30 !== 1) return;
+        const on = true;
+        sc.traverse((o) => {
+            if (!o.material) return;
+            for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+                if (m.transparent && m.side === 2) m.forceSinglePass = on;
+            }
+        });
+    };
 (function(){ try {
   const hw = window.highway;
   if (!hw || typeof hw.getSongInfo !== 'function' || hw.getSongInfo.__b3dArrFix) return;
@@ -1009,11 +1065,21 @@ var __FL = window.__FL = window.__FL || {};
         return _bgBandsCache;
     }
 
-    const BG_DEFAULTS = { style: 'particles', intensity: 0.5, reactive: true, palette: 'default', showFretOnNote: true, fretNumberGhostScope: 'rocksmith', cameraSmoothing: 0.5, zoomSmoothing: 0.5, tiltSmoothing: 0.5, cameraLockLow: false, lookAhead: 1 / 11, cameraLockZoom: 0.5, cameraMode: 'lookahead', nutHeadstockVisible: true, tuningLabelsVisible: true, nutColor: '#f5f3f0', headstockColor: '#d4b48a', textSize: 0.5, vibrancy: 0.85, glow: 0.25, customImageDataUrl: '', customImageName: '', customVideoName: '', chordDiagramVisible: true, chordDiagramSize: 0.5, chordDiagramPosition: 'tl', fretColumnMarkerCadence: 1, projectionVisible: true, inlayLabelsVisible: false, sectionLabelsOnHighway: false, sectionHudVisible: true, sectionHudPosition: 'tr', sectionHudSize: 0.5, toneHudVisible: true, toneHudPosition: 'tl', toneHudSize: 0.5, fpsVisible: false, fretDividersVisible: true, camZoom: 0.07, camPitch: 0.4, camPlaceX: 0.5, camPlaceY: 0.21, hitWindow: true, ashBoard: true, camPan: 0.15, hitShift: 0.5, anticip: 0.5, bloom: 0.35 };
+    const BG_DEFAULTS = { style: 'particles', intensity: 0.5, reactive: true, palette: 'default', showFretOnNote: true, fretNumberGhostScope: 'rocksmith', cameraSmoothing: 0.5, zoomSmoothing: 0.5, tiltSmoothing: 0.5, cameraLockLow: false, lookAhead: 1 / 11, cameraLockZoom: 0.5, cameraMode: 'lookahead', nutHeadstockVisible: true, tuningLabelsVisible: true, nutColor: '#f5f3f0', headstockColor: '#d4b48a', textSize: 0.5, vibrancy: 0.85, glow: 0.25, customImageDataUrl: '', customImageName: '', customVideoName: '', chordDiagramVisible: true, chordDiagramSize: 0.5, chordDiagramPosition: 'tl', fretColumnMarkerCadence: 1, projectionVisible: true, inlayLabelsVisible: false, sectionLabelsOnHighway: false, sectionHudVisible: false, sectionHudPosition: 'tr', sectionHudSize: 0.5, toneHudVisible: false, toneHudPosition: 'tl', toneHudSize: 0.5, fpsVisible: false, fretDividersVisible: true, camZoom: 0.07, camPitch: 0.4, camPlaceX: 0.5, camPlaceY: 0.21, hitWindow: true, ashBoard: true, camPan: 0.15, hitShift: 0.5, anticip: 0.5, bloom: 0.5 };
     try {
         if (localStorage.getItem('b3d_bg_stamp') !== '0.6.4') {
             for (const k of ['camZoom', 'camPitch', 'camPlaceX', 'camPlaceY', 'camPan']) localStorage.removeItem('b3d_bg_' + k);
             localStorage.setItem('b3d_bg_stamp', '0.6.4');
+        }
+    } catch (_) {}
+    // fretline: one-time reset so the Now/Up Next + Tone cards start hidden (matches stock 3D highway; re-enable in settings).
+    try {
+        if (localStorage.getItem('fl_hud_reset') !== '1') {
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                const k = localStorage.key(i);
+                if (k && k.indexOf('b3d_bg_') === 0 && /(sectionHudVisible|toneHudVisible)$/.test(k)) localStorage.removeItem(k);
+            }
+            localStorage.setItem('fl_hud_reset', '1');
         }
     } catch (_) {}
     const BG_STYLE_IDS = ['off', 'particles', 'silhouettes', 'lights', 'geometric', 'image', 'video'];
@@ -1177,6 +1243,8 @@ var __FL = window.__FL = window.__FL || {};
     window.b3dBgSetToneHudPosition  = (v) => _bgWriteGlobal('toneHudPosition', v);
     window.b3dBgSetToneHudSize      = (v) => _bgWriteGlobal('toneHudSize', v);
     window.b3dBgSetFpsVisible           = (v) => _bgWriteGlobal('fpsVisible', !!v);
+    window.b3dBgGetFpsVisible           = () => _bgReadSetting('main', 'fpsVisible');
+    window.__flBgFps = (c) => _bgReadSetting(_bgPanelKey(c), 'fpsVisible');   // same per-panel key the guitar counter reads
     window.b3dBgSetFretDividersVisible  = (v) => _bgWriteGlobal('fretDividersVisible', !!v);
     window.b3dBgSetChordDiagramVisible  = (v) => _bgWriteGlobal('chordDiagramVisible', !!v);
     window.b3dBgSetChordDiagramSize     = (v) => _bgWriteGlobal('chordDiagramSize', v);
@@ -2010,11 +2078,39 @@ var __FL = window.__FL = window.__FL || {};
     let _guitarOffMs = (() => {
         try { const n = parseFloat(localStorage.getItem(LS_GUITAR_OFFSET)); return Number.isFinite(n) ? Math.max(-300, Math.min(300, n)) : 0; } catch (_) { return 0; }
     })();
-    let _guitarOffS = _guitarOffMs / 1000;
-    window.b3dGetGuitarOffset = function () { return _guitarOffMs; };
+    // The guitar offset is NOT added on top any more: the calibrated value IS the host's single global
+    // A/V offset (window.setAvOffsetMs -> saved to config.json, adjustable with [ ] ). Same sign as the
+    // host: positive = notes drawn earlier. LS_GUITAR_OFFSET just remembers the last calibrated value.
+    let _guitarOffS = 0;
+    // Save the calibrated A/V straight to the host config (/api/settings -> av_offset_ms), then read it back once
+    // and re-save if it didn't stick. Only called from the calibrator Save handlers, never on load.
+    window.__flPersistAv = function (n) {
+        const post = () => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ av_offset_ms: n }) });
+        post().then(() => setTimeout(() => {
+            fetch('/api/settings').then(r => r.json()).then(d => { if (Math.round(Number(d && d.av_offset_ms)) !== n) post().catch(() => {}); }).catch(() => {});
+        }, 1500)).catch(() => {});
+    };
+    // Video = the host's global A/V offset (what [ ] changes). Audio = guitar input lag, separate, scoring only.
+    window.b3dGetGuitarOffset = function () {
+        try { if (window.highway && typeof window.highway.getAvOffset === 'function') return Math.round(Number(window.highway.getAvOffset()) || 0); } catch (_) {}
+        return _guitarOffMs;
+    };
+    const LS_GUITAR_AUDIO = 'b3d_guitar_audio_lag_ms';
+    window.b3dGetGuitarAudioLag = function () {
+        try { const n = parseFloat(localStorage.getItem(LS_GUITAR_AUDIO)); return Number.isFinite(n) ? n : 0; } catch (_) { return 0; }
+    };
+    window.b3dSetGuitarAudioLag = function (ms) {
+        const n = Math.round(Math.max(-500, Math.min(500, Number(ms) || 0)));
+        try { localStorage.setItem(LS_GUITAR_AUDIO, String(n)); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('b3d:guitar_audio_lag', { detail: { ms: n } })); } catch (_) {}
+        return n;
+    };
     window.b3dSetGuitarOffset = function (ms) {
-        const n = Math.round(Math.max(-300, Math.min(300, Number(ms) || 0)));
-        _guitarOffMs = n; _guitarOffS = n / 1000;
+        const n = Math.round(Math.max(-1000, Math.min(1000, Number(ms) || 0)));
+        if (typeof window.setAvOffsetMs !== 'function') return _guitarOffMs;   // host not ready: change nothing
+        window.setAvOffsetMs(n);
+        window.__flPersistAv(n);
+        _guitarOffMs = n;
         try { localStorage.setItem(LS_GUITAR_OFFSET, String(n)); } catch (_) {}
         try { window.dispatchEvent(new CustomEvent('b3d:guitar_offset', { detail: { ms: n } })); } catch (_) {}
         return n;
@@ -2093,7 +2189,9 @@ var __FL = window.__FL = window.__FL || {};
                 (primary ? 'background:#16a34a;color:#fff' : 'background:#333;color:#ddd');
             b.onclick = fn; btns.appendChild(b); return b;
         };
+        let vidCleanup = null;
         const stopAudio = () => {
+            if (vidCleanup) { const f = vidCleanup; vidCleanup = null; try { f(); } catch (_) {} }
             timers.forEach(clearTimeout); timers = [];
             if (stream) { try { stream.getTracks().forEach(t => t.stop()); } catch (_) {} stream = null; }
             if (ctx) { try { ctx.close(); } catch (_) {} ctx = null; }
@@ -2128,11 +2226,89 @@ var __FL = window.__FL = window.__FL || {};
         sel.addEventListener('change', () => { try { localStorage.setItem(LS_GUITAR_DEV, sel.value); } catch (_) {} });
         const intro = () => {
             stopAudio();
-            btns.innerHTML = ''; big.textContent = '';
-            msg.innerHTML = 'The song is paused. Mute the strings with your fretting hand, then pluck one string on each of the 16 loud clicks (after 4 count-in clicks). The soft ticks are just to keep time.<br><br>Current guitar offset: <b>' + (_guitarOffMs > 0 ? '+' : '') + _guitarOffMs + ' ms</b>';
-            btn('Start', true, start);
-            btn('Reset to 0', false, () => { window.b3dSetGuitarOffset(0); intro(); });
-            btn('Close', false, close);
+            btns.innerHTML = ''; big.textContent = ''; big.style.height = '52px';
+            const a = window.b3dGetGuitarAudioLag(), v = window.b3dGetGuitarOffset();
+            let _aSet = true; try { _aSet = localStorage.getItem('b3d_guitar_audio_lag_ms') !== null; } catch (_) {}
+            msg.innerHTML = 'What do you want to calibrate? The song is paused.<br><br>Current: Audio <b>' + (a > 0 ? '+' : '') + a + ' ms</b> · Video (A/V) <b>' + (v > 0 ? '+' : '') + v + ' ms</b><br><br>' +
+                '<b>Do Audio first, then Video</b>, so the video result is accurate.<br><br>' +
+                '<b>1. Audio</b>: pluck a muted string along to a click (the song stays paused). Stored as your input lag.<br>' +
+                '<b>2. Video</b>: pluck as silent notes cross the line. This sets the global A/V offset (same as [ and ]).' +
+                (_aSet ? '' : '<br><br><span style="color:#fbbf24">Audio hasn\'t been calibrated yet.</span>');
+            btn('🔊 1. Audio', true, start);
+            btn('🎬 2. Video', true, startVideo);
+            btn('Done', false, close);
+        };
+        const startVideo = async () => {
+            stopAudio();
+            btns.innerHTML = ''; btn('Cancel', false, intro);
+            big.textContent = '…'; big.style.color = '#a0a0b8';
+            msg.textContent = 'Opening the guitar input…';
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ audio: {
+                    deviceId: sel.value ? { exact: sel.value } : undefined,
+                    echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+                ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+                await ctx.resume();
+                const url = URL.createObjectURL(new Blob([_B3D_ONSET_WORKLET], { type: 'application/javascript' }));
+                await ctx.audioWorklet.addModule(url);
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                stopAudio();
+                big.textContent = '—'; big.style.color = '#ef4444';
+                msg.textContent = 'Could not open that input (' + ((e && e.name) || 'error') + ').';
+                btns.innerHTML = ''; btn('Try again', true, startVideo); btn('Back', false, intro);
+                return;
+            }
+            const BEAT_V = 0.6, LEAD = 4, NOTES_V = 16, SPEED = 200, LINE_Y = 190;
+            const src = ctx.createMediaStreamSource(stream);
+            const node = new AudioWorkletNode(ctx, 'b3d-onset', { numberOfOutputs: 0 });
+            src.connect(node);
+            const plucks = [], crossings = [];
+            const t0 = ctx.currentTime + 1.0;
+            for (let k = LEAD; k < LEAD + NOTES_V; k++) crossings.push((t0 + k * BEAT_V) * 1000);
+            node.port.onmessage = (ev) => {
+                const d = ev.data || {};
+                if (d.level !== undefined) lvl.style.width = Math.min(100, Math.round(Math.sqrt(d.level) * 160)) + '%';
+                if (d.onset !== undefined) { plucks.push(d.onset * 1000); lvl.style.background = '#ffd76b'; setTimeout(() => { lvl.style.background = '#22c55e'; }, 120); }
+            };
+            const cv = document.createElement('canvas'); cv.width = 300; cv.height = 220;
+            cv.style.cssText = 'background:#14141f;border-radius:8px;display:block;margin:0 auto';
+            big.textContent = ''; big.style.height = 'auto'; big.appendChild(cv);
+            const g2 = cv.getContext('2d');
+            msg.textContent = 'No sound this time. Pluck a muted string as each note crosses the line. The first 4 grey notes are a lead-in.';
+            let raf = 0;
+            const frame = () => {
+                raf = requestAnimationFrame(frame);
+                if (!ctx) return;
+                const now = ctx.currentTime;   // audio clock, no A/V offset: measures raw display + input lag
+                g2.clearRect(0, 0, 300, 220);
+                g2.fillStyle = '#ffffff'; g2.fillRect(30, LINE_Y, 240, 3);
+                for (let k = 0; k < LEAD + NOTES_V; k++) {
+                    const y = LINE_Y - (t0 + k * BEAT_V - now) * SPEED;
+                    if (y < -10 || y > 215) continue;
+                    g2.fillStyle = k < LEAD ? '#666677' : '#ffff00'; g2.fillRect(105, y - 2, 90, 4);
+                }
+            };
+            frame();
+            vidCleanup = () => cancelAnimationFrame(raf);
+            const endMs = (t0 + (LEAD + NOTES_V) * BEAT_V + 0.4 - ctx.currentTime) * 1000;
+            timers.push(setTimeout(() => {
+                const r = _b3dGuitarCompute(crossings, plucks.filter(p => p > crossings[0] - 250), 250);
+                stopAudio();
+                btns.innerHTML = ''; big.style.height = '52px';
+                if (!r) {
+                    big.textContent = '—'; big.style.color = '#ef4444';
+                    msg.textContent = 'Not enough plucks were heard (' + plucks.length + '). Check the right input is selected, then try again.';
+                    btn('Try again', true, startVideo); btn('Back', false, intro);
+                    return;
+                }
+                const H = window.b3dGetGuitarAudioLag();
+                const av = Math.round(r.offset - H);   // visual lag minus audio lag, same rule as the drum calibrator
+                big.textContent = (av > 0 ? '+' : '') + av + ' ms'; big.style.color = '#22c55e';
+                msg.textContent = 'Video offset = your visual lag ' + r.offset + ' ms minus audio lag ' + H + ' ms (' + r.count + ' plucks, spread ' + r.spread + ' ms). Saving sets the global A/V offset (same as [ and ]).';
+                btn('Save', true, () => { window.b3dSetGuitarOffset(av); intro(); });
+                btn('Try again', false, startVideo); btn('Back', false, intro);
+            }, Math.max(0, endMs)));
         };
         const start = async () => {
             btns.innerHTML = '';
@@ -2212,8 +2388,8 @@ var __FL = window.__FL = window.__FL || {};
                 msg.textContent = (r.offset > 0 ? 'Your guitar lands late' : r.offset < 0 ? 'Your guitar lands early' : 'Spot on') +
                     ' (from ' + r.count + ' plucks, spread ' + r.spread + ' ms)' +
                     (r.spread > 80 ? '. Spread is large, so try again for a steadier result.' : '.') +
-                    ' Saving draws the notes that much earlier.';
-                btn('Save', true, () => { window.b3dSetGuitarOffset(r.offset); intro(); });
+                    ' Saving stores this as your input lag (scoring only; the picture does not move), then goes to Video.';
+                btn('Save, then Video', true, () => { window.b3dSetGuitarAudioLag(r.offset); startVideo(); });
                 btn('Try again', false, start); btn('Back', false, intro);
             }, Math.max(0, endMs)));
         };
@@ -2328,6 +2504,59 @@ var __FL = window.__FL = window.__FL || {};
         let _fpsEma = 0;
         let _fpsDisplay = 0;
         let _fpsLastSampleT = 0;
+        // fretline: fps readout is a real child of the host's own HUD column: inserted directly after #hud-avoffset
+        // (the "A/V x ms" line; host markup: div.text-right > #hud-time, #hud-avoffset, inside a flex-col items-end
+        // column that also holds #v3-live-performance-hud and #v3-upnext). Normal flow then pushes LIVE / Up Next down.
+        const _flHostAdj = window.__flHostAdj || (window.__flHostAdj = { el: null, mo: null, raf: 0, txt: '', col: '', owner: null, ownerT: 0, ownerArea: 0 });
+        const _flMeId = {};
+        let _flJsEma = 0;
+        function _flPlaceCounter() {
+            const A = _flHostAdj; if (!A.el) return;
+            const av = document.getElementById('hud-avoffset');
+            if (av && av.parentNode && window.__flHudOk()) {
+                if (A.el.previousElementSibling !== av) av.insertAdjacentElement('afterend', A.el);
+                A.el.style.cssText = 'display:block;opacity:1 !important;visibility:visible !important;transition:none !important;width:max-content;margin:2px 0 0 auto;padding:2px 8px;border-radius:4px;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 1px 0 #000,0 -1px 0 #000,1px 0 0 #000,-1px 0 0 #000;text-align:right;white-space:nowrap;pointer-events:none;font:bold 14px ui-monospace,Menlo,Consolas,monospace;line-height:18px;color:' + A.col;
+            } else {
+                if (A.el.parentNode !== document.body) document.body.appendChild(A.el);
+                A.el.style.cssText = 'position:fixed;opacity:1 !important;transition:none !important;top:104px;right:14px;z-index:2147482000;pointer-events:none;white-space:nowrap;padding:2px 8px;border-radius:4px;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 1px 0 #000,0 -1px 0 #000,1px 0 0 #000,-1px 0 0 #000;font:bold 14px ui-monospace,Menlo,Consolas,monospace;line-height:18px;color:' + A.col;
+            }
+        }
+        function _flFpsUpdate(on, txt, color, area) {
+            const A = _flHostAdj;
+            const nowO = performance.now();
+            if (on) {
+                // several plugin instances (split-screen panels etc.) share one counter: the largest on-screen panel owns it
+                if (A.owner !== _flMeId && A.owner && nowO - A.ownerT < 1500 && A.ownerArea >= area) return;
+                A.owner = _flMeId; A.ownerT = nowO; A.ownerArea = area;
+            } else if (A.owner !== _flMeId) return;
+            if (!on) {
+                if (A.mo) { A.mo.disconnect(); A.mo = null; }
+                if (A.el) { A.el.remove(); A.el = null; }
+                A.txt = ''; A.col = '';
+                return;
+            }
+            let fresh = false;
+            if (!A.el) {
+                A.el = document.getElementById('fl-fps-el') || document.createElement('div');
+                A.el.id = 'fl-fps-el'; fresh = true;
+            }
+            if (color !== A.col) { A.col = color; A.el.style.color = color; }
+            if (txt !== A.txt) { A.txt = txt; A.el.textContent = txt; }
+            if (fresh || !A.el.isConnected) _flPlaceCounter();
+            else if (nowO - (A.hudT || 0) > 500) { A.hudT = nowO; const _ok = window.__flHudOk(); if (_ok !== A.hudOk) { A.hudOk = _ok; _flPlaceCounter(); } }
+            if (!A.mo) {
+                // host recreates its HUD on update: re-seat the counter after #hud-avoffset (throttled to one check per frame)
+                A.mo = new MutationObserver(() => {
+                    if (A.raf) return;
+                    A.raf = requestAnimationFrame(() => {
+                        A.raf = 0;
+                        const av = document.getElementById('hud-avoffset');
+                        if (A.el && (!A.el.isConnected || (av && window.__flHudOk() && A.el.previousElementSibling !== av) || ((!av || !window.__flHudOk()) && A.el.parentNode !== document.body))) _flPlaceCounter();
+                    });
+                });
+                A.mo.observe(document.body, { childList: true, subtree: true });
+            }
+        }
         let _diagChord            = null;
         // Chord diagram render cache. Keys: static layout inputs joined as a
         // string. Values: OffscreenCanvas (or <canvas>) rendered at opacity=1
@@ -2521,7 +2750,7 @@ var __FL = window.__FL = window.__FL || {};
         // fretboard), 0.5 → 1.0× (the default locked view), 1 → CAM_LOCK_ZOOM_MAX
         // (furthest). Inactive when the lock isn't engaged.
         let cameraLockZoom = 0.5;
-        let hitWindowOn = true, ashBoardOn = true, camPan = 0.15, hitShift = 0.5, anticip = 0.5, bloom = 0.35;
+        let hitWindowOn = true, ashBoardOn = true, camPan = 0.15, hitShift = 0.5, anticip = 0.5, bloom = 0.5;
         let _b3dAshTex = null, _b3dAshTex2 = null, _b3dLaneTex = null;
         let _b3dDbg = '';
         let _b3dHitBand = null, _b3dHitBandW = 1, _b3dHitBandCx = 0;
@@ -12264,7 +12493,7 @@ var __FL = window.__FL = window.__FL || {};
             const gVal = document.createElement('span');
             gVal.style.cssText = 'float:right;opacity:.7;font-family:monospace';
             const gRefresh = () => { const v = window.b3dGetGuitarOffset(); gVal.textContent = (v > 0 ? '+' : '') + v + ' ms'; };
-            gLab.textContent = 'Guitar offset'; gLab.appendChild(gVal); gRefresh();
+            gLab.textContent = 'A/V offset (guitar)'; gLab.appendChild(gVal); gRefresh();
             const gBtn = document.createElement('button');
             gBtn.type = 'button'; gBtn.textContent = '\u23F1 Calibrate guitar';
             gBtn.style.cssText = 'margin-top:4px;padding:3px 10px;border-radius:6px;border:1px solid #555;background:#222;color:#cbd5e1;cursor:pointer';
@@ -12628,6 +12857,7 @@ var __FL = window.__FL = window.__FL || {};
             },
 
             draw(bundle) {
+                const _flT0 = performance.now();
                 if (!_isReady) return;
                 _invertedCached = !!bundle.inverted;
                 _leftyCached = !!bundle.lefty;
@@ -12699,7 +12929,8 @@ var __FL = window.__FL = window.__FL || {};
                     }
                 }
 
-                pbBeg(6); ren.render(scene, cam); pbEnd(6);
+                _flFastMats(scene);
+                { const _t = performance.now(); pbBeg(6); ren.render(scene, cam); pbEnd(6); const _d = performance.now() - _t; const _T = (window.__flT = window.__flT || {}); _T.g = _T.g ? _T.g + (_d - _T.g) * 0.05 : _d; }
                 if (lyricsCtx && lyricsCanvas) {
                     lyricsCtx.clearRect(0, 0, lyricsCanvas.width, lyricsCanvas.height);
                     // Capture the actual lyrics-banner bottom so overlay cards
@@ -12740,28 +12971,12 @@ var __FL = window.__FL = window.__FL || {};
                             _fpsDisplay = _fpsEma;
                             _fpsLastSampleT = _fpsNowMs;
                         }
-                        const W = lyricsCanvas.width;
-                        const H = lyricsCanvas.height;
-                        const txt = _fpsDisplay.toFixed(1) + ' fps';
-                        lyricsCtx.save();
-                        lyricsCtx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace';
-                        lyricsCtx.textAlign = 'right';
-                        lyricsCtx.textBaseline = 'top';
-                        const _fpsPadX = 8, _fpsPadY = 4;
-                        const _fpsMetrics = lyricsCtx.measureText(txt);
-                        const _fpsBoxW = Math.ceil(_fpsMetrics.width) + _fpsPadX * 2;
-                        const _fpsBoxH = 14 + _fpsPadY * 2;
-                        const _fpsE = 8;
-                        const _fpsBaseY = Math.round(Math.max(_fpsE + H * 0.06, lyricsBottom + _fpsE));
-                        const _fpsX = W - 8 - _fpsBoxW;
-                        const _fpsY = _fpsBaseY + cornerStack['tr'];
-                        lyricsCtx.fillStyle = 'rgba(0,0,0,0.55)';
-                        lyricsCtx.fillRect(_fpsX, _fpsY, _fpsBoxW, _fpsBoxH);
-                        lyricsCtx.fillStyle = _fpsDisplay >= 55 ? '#7fff9a'
-                            : _fpsDisplay >= 30 ? '#ffe84d' : '#ff6b6b';
-                        lyricsCtx.fillText(txt, _fpsX + _fpsBoxW - _fpsPadX, _fpsY + _fpsPadY);
-                        lyricsCtx.restore();
-                        stackPush('tr', _fpsBoxH);
+                        _flJsEma = _flJsEma ? _flJsEma + ((performance.now() - _flT0) - _flJsEma) * 0.05 : (performance.now() - _flT0);
+                        const _flDetail = (() => { try { return localStorage.getItem('fl_fps_detail') !== '0'; } catch (_) { return true; } })();
+                        const txt = _fpsDisplay.toFixed(1) + ' fps' + (_flDetail ? ' | ' + (1000 / Math.max(1, _fpsDisplay)).toFixed(1) + 'ms frame, ' + _flJsEma.toFixed(1) + 'ms js, render hw ' + ((window.__flT && window.__flT.g) || 0).toFixed(1) + ' / drum ' + ((window.__flT && window.__flT.d) || 0).toFixed(1) + 'ms' : '');
+                        _flFpsUpdate(true, txt, _fpsDisplay >= 55 ? '#7fff9a' : _fpsDisplay >= 30 ? '#ffe84d' : '#ff6b6b', (lyricsCanvas.clientWidth || 0) * (lyricsCanvas.clientHeight || 0));
+                    } else if (_flHostAdj.el) {
+                        _flFpsUpdate(false);
                     }
 
                     // 2. Section HUD.
@@ -13701,30 +13916,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
     }
     function _writeNum(k, n) { try { localStorage.setItem(k, String(Math.round(n))); } catch (_) {} if (k === LS_VISUAL_LAG) _visLag = Math.round(n); }
     let _visLag = _readNum(LS_VISUAL_LAG);
-    // Show FPS: tiny top-right box, only exists (and only runs rAF) while on.
-    const LS_SHOW_FPS = 'drum_4l_show_fps_v1';
-    let _fpsOn = (() => { try { return localStorage.getItem(LS_SHOW_FPS) === '1'; } catch (_) { return false; } })();
-    let _fpsEl = null, _fpsRaf = 0;
-    function _fpsApply() {
-        if (!_fpsOn) {
-            if (_fpsRaf) cancelAnimationFrame(_fpsRaf);
-            _fpsRaf = 0;
-            if (_fpsEl && _fpsEl.parentNode) _fpsEl.parentNode.removeChild(_fpsEl);
-            _fpsEl = null; return;
-        }
-        if (_fpsRaf) return;
-        _fpsEl = document.createElement('div');
-        _fpsEl.style.cssText = 'position:fixed;top:6px;right:8px;z-index:2147482000;pointer-events:none;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,0.45);color:#7fff9a;font:11px ui-monospace,Consolas,monospace';
-        document.body.appendChild(_fpsEl);
-        let t0 = performance.now(), n = 0;
-        const tick = (t) => {
-            n++;
-            if (t - t0 >= 500) { if (_fpsEl) _fpsEl.textContent = Math.round(n * 1000 / (t - t0)) + ' fps'; n = 0; t0 = t; }
-            _fpsRaf = requestAnimationFrame(tick);
-        };
-        _fpsRaf = requestAnimationFrame(tick);
-    }
-    _fpsApply();
+    // Show FPS: single setting, 'fpsVisible' (highway canvas counter). The drum-only DOM counter was merged into it.
     // Performance mode: look-changing trade-offs (pixel ratio 1, no pad spot lights, no bloom). Default off.
     const LS_PERF = 'drum_4l_perf_mode_v1';
     let _perfOn = (() => { try { return localStorage.getItem(LS_PERF) === '1'; } catch (_) { return false; } })();
@@ -13770,14 +13962,19 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             return Number.isFinite(ms) ? ms : 0;
         } catch (_) { return 0; }
     }
+    // Drum draw shift S (ms) is stored ABSOLUTE (LS_DRUM_AV) and is independent of the host's global A/V, exactly as
+    // before. (A global-relative version broke Split Screen: panels read a different global, so S drifted ~+200.)
+    const LS_DRUM_VID = 'drum_4l_video_rel_ms';   // legacy key from the relative experiment; only used once to seed S
+    function _hostAvReady() { try { return !!(window.highway && typeof window.highway.getAvOffset === 'function'); } catch (_) { return false; } }
     function _drumAvMs() {
-        let v = _readNum(LS_DRUM_AV);
-        if (v === null) {
+        let S = _readNum(LS_DRUM_AV);
+        if (S === null) {
+            const rel = _readNum(LS_DRUM_VID);
             const vl = _readNum(LS_VISUAL_LAG), al = _readNum(LS_AUDIO_LAG);
-            v = (vl !== null && al !== null) ? vl - al : _globalAvMs();
-            _writeNum(LS_DRUM_AV, v);
+            S = rel !== null ? rel + _globalAvMs() : (vl !== null && al !== null) ? vl - al : _globalAvMs();
+            if (_hostAvReady()) _writeNum(LS_DRUM_AV, S);
         }
-        return v;
+        return S;
     }
     window.drum4LGetAvOffset = function () { return _drumAvMs(); };
     window.drum4LSetAvOffset = function (ms) {
@@ -14181,13 +14378,6 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             (_audioCalibrated() ? '' : '<br><br><span style="color:#fbbf24">Audio hasn\'t been calibrated yet.</span>');
         btn('🔊 1. Audio', true, audioIntro);
         btn('🎬 2. Video', true, () => { close(); _openVideoCalib(); });
-        const fpsLbl = document.createElement('label');
-        fpsLbl.style.cssText = 'display:block;margin-top:12px;font-size:12px;color:#a0a0b8;cursor:pointer';
-        const fpsCb = document.createElement('input');
-        fpsCb.type = 'checkbox'; fpsCb.checked = _fpsOn; fpsCb.style.marginRight = '6px';
-        fpsCb.onchange = () => { _fpsOn = fpsCb.checked; try { localStorage.setItem(LS_SHOW_FPS, _fpsOn ? '1' : '0'); } catch (_) {} _fpsApply(); };
-        fpsLbl.appendChild(fpsCb); fpsLbl.appendChild(document.createTextNode('Show FPS'));
-        btns.parentNode.appendChild(fpsLbl);
         const perfLbl = document.createElement('label');
         perfLbl.title = 'Lower resolution and fewer lights for a higher frame rate (slightly changes the look)';
         perfLbl.style.cssText = 'display:block;margin-top:6px;font-size:12px;color:#a0a0b8;cursor:pointer';
@@ -14703,6 +14893,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
     // background styles, score FX) extend this object with their own keys.
     // Everything defaults ON — the settings screen is the opt-out.
     const FX_DEFAULTS = {
+        bloomAmt: 0.5,    // 0–1 bloom strength (0.5 = the stock look)
         bloom: false,     // full-screen bloom washes out notes; pad glow comes from halo sprites instead
         sparks: true,     // pooled hit-spark bursts (Points cloud)
         hitFx: 0.7,       // 0–1 master intensity for lane flashes / kick pulse
@@ -15291,8 +15482,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 cb.addEventListener('change', () => set(cb.checked));
                 row.appendChild(cb); row.appendChild(document.createTextNode(label)); P.appendChild(row);
             };
+            addCheck('Show FPS', '', () => window.b3dBgGetFpsVisible && window.b3dBgGetFpsVisible(), (on) => window.b3dBgSetFpsVisible && window.b3dBgSetFpsVisible(on));
             addCheck('Show hit window band', '', () => window.drum4LGetShowHitWindow(), (on) => window.drum4LSetShowHitWindow(on));
-            addCheck('Show FPS', '', () => _fpsOn, (on) => { _fpsOn = on; try { localStorage.setItem(LS_SHOW_FPS, on ? '1' : '0'); } catch (_) {} _fpsApply(); });
             addCheck('Performance mode', 'Lower resolution and fewer lights for a higher frame rate (slightly changes the look)', () => _perfOn, (on) => {
                 _perfOn = on; try { localStorage.setItem(LS_PERF, on ? '1' : '0'); } catch (_) {}
                 _instances.forEach((i) => { try { i.resize(); } catch (_) {} });
@@ -15571,7 +15762,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (_bloomPass) {
                 let mx = 0;
                 for (const f of _laneFlashes) if (f.lane !== -1) mx = Math.max(mx, 1 - (now - f.wall) / FLASH_MS);
-                _bloomPass.strength = 0.2 + 0.4 * mx;   // faint steady idle, strong on a hit
+                _bloomPass.strength = (0.2 + 0.4 * mx) * (Math.min(1, Math.max(0, fx.bloomAmt)) * 2);   // faint steady idle, strong on a hit
             }
             for (let li = 0; li < _padLights.length; li++) {
                 const lc = LANES[li]; if (!lc) continue;
@@ -17429,7 +17620,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 while (lo < hi) { const mid = (lo + hi) >> 1; if (beats[mid].time < from) lo = mid + 1; else hi = mid; }
                 for (let i = lo; i < beats.length && used < pool.length; i++) {
                     const dt = beats[i].time - t;
-                    if (dt > AHEAD) break;
+                    if (dt > AHEAD * 1.3 + 0.5) break;
                     const m = pool[used++];
                     const isBar = beats[i].measure >= 0;
                     m.material = isBar ? _barMat : _beatMat;
@@ -17541,7 +17732,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 for (let _ni = _walkIdx; _ni < _arr.length; _ni++) {
                     const note = _arr[_ni];
                     const dt = note.t - t;
-                    if (dt > AHEAD) break;
+                    if (dt > AHEAD * 1.3 + 0.5) break;
                     if (dt < -BEHIND) continue;
                     let status = 'pending';
                     if (!_noSets) {
@@ -17573,7 +17764,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 const cycleBase = cycle * pat.length;
                 for (const raw of pat.notes) {
                     const dt = raw.t + cycleBase - phase;
-                    if (dt < -BEHIND || dt > AHEAD) continue;
+                    if (dt < -BEHIND || dt > AHEAD * 1.3 + 0.5) continue;
                     const piece = DEMO_LANE_PIECE[raw.lane];
                     const lane = PIECE_TO_LANE[piece];
                     if (lane === undefined) continue;
@@ -17666,7 +17857,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             // since shrinking just the main reads as enough miss-feedback.
             if (note.variant === 'flam' && noteKind === 'drum') {
                 const graceDt = dt + FLAM_GRACE_OFFSET;
-                if (graceDt >= -BEHIND && graceDt <= AHEAD) {
+                if (graceDt >= -BEHIND && graceDt <= AHEAD * 1.3 + 0.5) {
                     const gk = 'grace|' + note.lane, ga = _notePool.get(gk);
                     let grace = ga && ga.pop();
                     if (!grace) { grace = new T.Mesh(gFlamGrace, mDrumByLane[note.lane]); grace.userData.pk = gk; }
@@ -18116,6 +18307,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 // mapping when enabled and single-instance; direct render
                 // otherwise (including the frames while addons stream in).
                 _curveApplyScene(scene);
+                _flFastMats(scene);
                 const comp = (fx.bloom && !_perfOn && _instances.size === 1 && !_ssActive()) ? _bloomEnsure() : null;
                 if (comp) {
                     const w = highwayCanvas.clientWidth | 0, h = highwayCanvas.clientHeight | 0;
@@ -18123,10 +18315,10 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                         comp.setSize(w, h); _bloomW = w; _bloomH = h;
                     }
                     if (ren.toneMapping !== T.ACESFilmicToneMapping) ren.toneMapping = T.ACESFilmicToneMapping;
-                    comp.render();
+                    { const _t = performance.now(); comp.render(); const _d = performance.now() - _t; const _T = (window.__flT = window.__flT || {}); _T.d = _T.d ? _T.d + (_d - _T.d) * 0.05 : _d; }
                 } else {
                     if (ren.toneMapping !== T.NoToneMapping) ren.toneMapping = T.NoToneMapping;
-                    ren.render(scene, cam);
+                    { const _t = performance.now(); ren.render(scene, cam); const _d = performance.now() - _t; const _T = (window.__flT = window.__flT || {}); _T.d = _T.d ? _T.d + (_d - _T.d) * 0.05 : _d; }
                 }
             },
 
@@ -18290,13 +18482,67 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         if (si && si.has_drum_tab && !si.has_notation) return 'drums';
         return 'guitar';
     }
+        // Drum view FPS counter (the guitar renderer draws its own). Same #fl-fps-el / host-A/V placement and the
+        // same shared owner guard (largest on-screen panel owns it), same 'fpsVisible' setting.
+        window.__flDrumFps = function (t0, canvas, _meD) {
+            const S = _meD._fps || (_meD._fps = { last: 0, ema: 0, js: 0, shown: 0, shownT: 0, txt: '', col: '' });
+            const A = window.__flHostAdj || (window.__flHostAdj = { t: 0, av: null, live: [], el: null, style: null, owner: null, ownerT: 0, ownerArea: 0 });
+            let on = false;
+            try { on = !!(window.__flBgFps ? window.__flBgFps(canvas) : (window.b3dBgGetFpsVisible && window.b3dBgGetFpsVisible())); } catch (_) {}
+            const now = performance.now();
+            if (S.last > 0 && now > S.last) { const inst = 1000 / (now - S.last); S.ema = S.ema ? S.ema + (inst - S.ema) / 30 : inst; }
+            S.last = now;
+            S.js = S.js ? S.js + ((now - t0) - S.js) * 0.05 : (now - t0);
+            if (!on) { if (A.owner === _meD && A.el) { A.el.remove(); A.el = null; A.owner = null; } return; }
+            const area = canvas ? (canvas.clientWidth || 0) * (canvas.clientHeight || 0) : 0;
+            if (A.owner !== _meD && A.owner && now - A.ownerT < 1500 && A.ownerArea >= area) return;
+            A.owner = _meD; A.ownerT = now; A.ownerArea = area;
+            if (now - S.shownT > 250) { S.shown = S.ema; S.shownT = now; }
+            const T = window.__flT || {};
+            const txt = S.shown.toFixed(1) + ' fps | ' + (1000 / Math.max(1, S.shown)).toFixed(1) + 'ms frame, ' + S.js.toFixed(1) + 'ms js, render hw ' + (T.g || 0).toFixed(1) + ' / drum ' + (T.d || 0).toFixed(1) + 'ms';
+            const col = S.shown >= 55 ? '#7fff9a' : S.shown >= 30 ? '#ffe84d' : '#ff6b6b';
+            let _place = !A.el || !A.el.isConnected;
+            if (now - (A.hudT || 0) > 500) { A.hudT = now; const _ok = window.__flHudOk(); if (_ok !== A.hudOk) { A.hudOk = _ok; _place = true; } }
+            if (_place) {
+                A.el = A.el || document.getElementById('fl-fps-el') || document.createElement('div');
+                A.el.id = 'fl-fps-el'; S.txt = ''; S.col = '';
+                const av = window.__flHudOk() ? document.getElementById('hud-avoffset') : null;
+                const sh = '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 1px 0 #000,0 -1px 0 #000,1px 0 0 #000,-1px 0 0 #000';
+                if (av && av.parentNode) {
+                    av.insertAdjacentElement('afterend', A.el);
+                    A.el.style.cssText = 'display:block;opacity:1 !important;visibility:visible !important;transition:none !important;width:max-content;margin:2px 0 0 auto;padding:2px 8px;border-radius:4px;text-shadow:' + sh + ';text-align:right;white-space:nowrap;pointer-events:none;font:bold 14px ui-monospace,Menlo,Consolas,monospace;line-height:18px';
+                } else {
+                    document.body.appendChild(A.el);
+                    A.el.style.cssText = 'position:fixed;opacity:1 !important;transition:none !important;top:104px;right:14px;z-index:2147482000;pointer-events:none;white-space:nowrap;padding:2px 8px;border-radius:4px;text-shadow:' + sh + ';font:bold 14px ui-monospace,Menlo,Consolas,monospace;line-height:18px';
+                }
+            }
+            if (col !== S.col) { S.col = col; A.el.style.color = col; }
+            if (txt !== S.txt) { S.txt = txt; A.el.textContent = txt; }
+        };
     function createFactory() {
         let cur = null, kind = null, canvas = null, w = 0, h = 0;
         function make(k) { kind = k; cur = (k === 'drums' ? Dr : G)(); }
+        // Leak guard: instances the host replaced or detached must not keep rendering.
+        const _reg = (window.__flInst = window.__flInst || new Set());
+        let _visT = 0, _vis = true;
+        function _visible() {
+            const t = performance.now();
+            if (t - _visT < 500) return _vis;
+            _visT = t;
+            try {
+                if (!canvas || !canvas.isConnected) _vis = false;
+                else { const r = canvas.getBoundingClientRect(); _vis = r.width > 2 && r.height > 2 && r.bottom > 0 && r.right > 0 && !document.hidden; }
+            } catch (_) { _vis = true; }
+            return _vis;
+        }
         const inst = {
             contextType: 'webgl2',
             init(c, b) {
                 canvas = c;
+                for (const o of Array.from(_reg)) { if (o !== inst && o._flCanvas && (o._flCanvas === c || !o._flCanvas.isConnected)) { try { o.destroy(); } catch (_) {} _reg.delete(o); } }
+                inst._flCanvas = c; _reg.add(inst);
+                window.__flBuildTag(true);
+                console.log('[fretline] init, live instances=' + _reg.size);
                 if (cur) { try { cur.destroy(); } catch (_) {} }
                 make(pick(b));
                 const r = cur.init(c, b);
@@ -18305,16 +18551,20 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             },
             draw(b) {
                 if (!cur) return;
+                if (!_visible()) return;   // hidden / detached panel: don't render
                 const k = pick(b);
                 if (k !== kind && canvas) {   // arrangement changed without a re-init
                     try { cur.destroy(); } catch (_) {}
                     make(k); cur.init(canvas, b);
                     if (w && cur.resize) cur.resize(w, h);
                 }
-                return cur.draw(b);
+                const _t0 = performance.now();
+                const _ret = cur.draw(b);
+                if (kind === 'drums') window.__flDrumFps(_t0, canvas, inst);
+                return _ret;
             },
             resize(a, b2) { w = a; h = b2; return cur && cur.resize ? cur.resize(a, b2) : undefined; },
-            destroy() { const c = cur; cur = null; return c && c.destroy ? c.destroy() : undefined; },
+            destroy() { if (_reg.has(inst)) window.__flBuildTag(false); _reg.delete(inst); const c = cur; cur = null; return c && c.destroy ? c.destroy() : undefined; },
         };
         // forward any other instance members (test hooks etc.) to the active renderer
         return new Proxy(inst, { get(t, p, r) { return (p in t) ? Reflect.get(t, p, r) : (cur ? cur[p] : undefined); } });
@@ -18326,4 +18576,55 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
     createFactory.__parts = { guitar: G, drums: Dr };
     window.slopsmithViz_fretline = createFactory;
     window.feedBackViz_fretline = createFactory;
+})();
+
+
+// ---- Section 4: "Fretline Drums" dropdown entry, from this one plugin ----
+// The game builds the Visualization dropdown from one entry per plugin, so a
+// single plugin can't list two views. This adds a second entry for the drum
+// view next to "Fretline" itself, so no separate plugin folder is needed.
+// If a separate fretline_drums plugin is still installed its own entry is used.
+(function () {
+    'use strict';
+    const Dr = window.__FL && window.__FL.drums;
+    if (!Dr) return;
+    function drumsFactory() {
+        const o = Dr(); let cv = null;
+        const oi = o.init.bind(o), od = o.draw.bind(o);
+        let _tagged = false;
+        const od0 = o.destroy ? o.destroy.bind(o) : null;
+        o.init = (c, b) => { cv = c; if (!_tagged) { _tagged = true; window.__flBuildTag(true); } return oi(c, b); };
+        o.destroy = () => { if (_tagged) { _tagged = false; window.__flBuildTag(false); } return od0 ? od0() : undefined; };
+        o.draw = (b) => { const t0 = performance.now(); const r = od(b); try { if (window.__flDrumFps) window.__flDrumFps(t0, cv, o); } catch (_) {} return r; };
+        return o;
+    }
+    drumsFactory.contextType = 'webgl2';
+    // no matchesArrangement: picked by hand only, Auto stays with "Fretline"
+    if (typeof window.feedBackViz_fretline_drums !== 'function') {
+        window.feedBackViz_fretline_drums = drumsFactory;
+        window.slopsmithViz_fretline_drums = drumsFactory;
+    }
+    let restored = false;
+    function ensureOption() {
+        const sel = document.getElementById('viz-picker');
+        if (!sel) return;
+        const main = sel.querySelector('option[value="fretline"]');
+        if (!main || sel.querySelector('option[value="fretline_drums"]')) return;
+        const opt = document.createElement('option');
+        opt.value = 'fretline_drums';
+        opt.textContent = 'Fretline Drums';
+        main.parentNode.insertBefore(opt, main.nextSibling);
+        if (!restored) {   // the game restored its saved pick before this option existed
+            restored = true;
+            let saved = null;
+            try { saved = localStorage.getItem('vizSelection'); } catch (_) {}
+            if (saved === 'fretline_drums' && sel.value !== 'fretline_drums') {
+                sel.value = 'fretline_drums';
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    }
+    if (window.__FL_dropdownTimer) clearInterval(window.__FL_dropdownTimer);   // idempotent on reload
+    window.__FL_dropdownTimer = setInterval(ensureOption, 1000);
+    ensureOption();
 })();

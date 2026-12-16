@@ -1,7 +1,7 @@
 {
   "id": "fretline_drums",
   "name": "Fretline Drums",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "type": "visualization",
   "private": false,
   "script": "screen.js",

@@ -191,6 +191,13 @@
                 onchange="window.drum4LSetFx && window.drum4LSetFx('bloom', this.checked)">
             Glow (bloom)
         </label>
+        <label for="drum4l-fx-bloomamt" class="text-xs font-medium text-gray-400 mb-1 mt-3 block">
+            Bloom strength <span id="drum4l-fx-bloomamt-val" class="text-gray-500 font-mono">0.50</span>
+        </label>
+        <input type="range" id="drum4l-fx-bloomamt"
+            min="0" max="1" step="0.05" value="0.5"
+            oninput="window.drum4LSetFx && window.drum4LSetFx('bloomAmt', this.value); document.getElementById('drum4l-fx-bloomamt-val').textContent = parseFloat(this.value).toFixed(2)"
+            class="w-full">
         <p class="text-xs text-gray-500 mt-1">
             Soft light-bleed around the hit line and bright notes. Applies
             live; turn off to reclaim GPU headroom on weak machines.
@@ -434,6 +441,7 @@
                 document.getElementById(valId).textContent = v.toFixed(2);
             };
             hydrateFxRange('hitFx', 'drum4l-fx-hitfx', 'drum4l-fx-hitfx-val');
+            hydrateFxRange('bloomAmt', 'drum4l-fx-bloomamt', 'drum4l-fx-bloomamt-val');
             hydrateFxRange('glow', 'drum4l-fx-glow', 'drum4l-fx-glow-val');
             hydrateFxRange('vibrancy', 'drum4l-fx-vibrancy', 'drum4l-fx-vibrancy-val');
             (function () {
@@ -521,8 +529,8 @@
         <p class="text-xs text-gray-500 mt-1">0 = off. Eases the camera out so the next measure's fret area is already in the middle third, then back in once it is playing.</p>
     </div>
     <div class="mt-4">
-        <label for="b3d-bloom" class="text-xs font-medium text-gray-400 mb-1 block">Bloom <span id="b3d-bloom-val" class="text-gray-500 font-mono">0.35</span></label>
-        <input type="range" id="b3d-bloom" min="0" max="1" step="0.01" value="0.35" data-key="bloom" data-fn="Bloom" data-def="0.35" class="w-full b3d-slider">
+        <label for="b3d-bloom" class="text-xs font-medium text-gray-400 mb-1 block">Bloom <span id="b3d-bloom-val" class="text-gray-500 font-mono">0.50</span></label>
+        <input type="range" id="b3d-bloom" min="0" max="1" step="0.01" value="0.5" data-key="bloom" data-fn="Bloom" data-def="0.5" class="w-full b3d-slider">
         <p class="text-xs text-gray-500 mt-1">Soft glow on notes and the blue chord/strum frames. 0 = off.</p>
     </div>
     <div class="mt-4">

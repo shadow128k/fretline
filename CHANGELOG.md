@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12 – merged plugin
+- **Fretline 1.0.4**: performance fixes, drum Bloom strength slider and FPS counter, calibration fixes. Download: `fretline-1.0.4.zip`.
 - **Fretline 1.0.3**: drum gem size, ghost halo/opacity, drum Settings panel, flat guitar hit window, new guitar head. Download: `fretline-1.0.3.zip`.
 - **Fretline 1.0.2**: picker name is "Fretline" again; new "Fretline Drums" entry (folder `fretline_drums`); Split Screen panels pick drums/guitar from their own part. Download: `dist/fretline-1.0.2.zip` (both folders). Untested in the app.
 - **Fretline 1.0.1**: picker name "Fretline (drums + guitar)"; new View setting (Auto / Drums / Guitar). Untested in the app.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+- Performance: smoother drawing, and views that are no longer on screen stop running.
+- Drums: Bloom strength slider, FPS counter, notes no longer cut off early at the far end of the lane.
+- Calibration: A/V offset is saved to the game's own setting.
+- "Fretline Drums" picker entry is now built into the main plugin.
+- A small build tag shows in the bottom-left corner.
+
 ## 1.0.3
 - Drums: gem size slider; ghost note halo and Ghost opacity slider; open hi-hat unchanged.
 - Drums: new Settings panel (lane length, chrome glow, calibration buttons); Settings buttons now consistent.
