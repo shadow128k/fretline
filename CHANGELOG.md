@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12 – Split Screen
+- **Split Screen 1.12.0-b3d.1**: new sideways-T drum layouts (Drums L, Drums R, Drums L+R). Downloads: `splitscreen-1.12.0-b3d.1.zip`, `splitscreen-installer-1.12.0-b3d.1.zip`.
+
 ## 2026-12 – merged plugin
 - **Fretline 1.0.5**: frame-rate fix as tested. Download: `fretline-1.0.5.zip`.
 - **Fretline 1.0.4**: performance fixes, drum Bloom strength slider and FPS counter, calibration fixes. Download: `fretline-1.0.4.zip`.

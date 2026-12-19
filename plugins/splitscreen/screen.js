@@ -31,7 +31,13 @@ try {
         'tri-top':     { panels: 3, style: 'grid-tri' },
         'tri-bottom':  { panels: 3, style: 'grid-tri' },
         'quad':        { panels: 4, style: 'grid-2x2' },
+        // Sideways-T layouts: narrow full-height drum panel(s) at the edge,
+        // remaining panels stacked in the leftover width.
+        'side-drum-left':  { panels: 3, style: 'side' },
+        'side-drum-right': { panels: 3, style: 'side' },
+        'side-drum-both':  { panels: 4, style: 'side' },
     };
+    const SIDE_DRUM_W = 'clamp(580px,32vw,860px)';
 
     const OFF_CLASS = 'px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition';
     const ON_CLASS  = 'px-3 py-1.5 bg-blue-900/50 hover:bg-blue-900/60 rounded-lg text-xs text-blue-300 transition';
@@ -1038,6 +1044,10 @@ try {
             container.style.flexDirection = 'column';
         } else if (layoutKey === 'left-right') {
             container.style.flexDirection = 'row';
+        } else if (LAYOUTS[layoutKey] && LAYOUTS[layoutKey].style === 'side') {
+            // Column-wrap: drum panel fills a full-height column, guitars stack in the next.
+            container.style.flexDirection = 'column';
+            container.style.flexWrap = 'wrap';
         } else {
             container.style.flexDirection = 'row';
             container.style.flexWrap = 'wrap';
@@ -1061,6 +1071,14 @@ try {
         } else if (layoutKey === 'tri-bottom') {
             panelDiv.style.width = index === 2 ? '100%' : '50%';
             panelDiv.style.height = '50%';
+        } else if (layoutKey === 'side-drum-left' || layoutKey === 'side-drum-right' || layoutKey === 'side-drum-both') {
+            const nP = LAYOUTS[layoutKey].panels;
+            const isDrum = layoutKey === 'side-drum-left' ? index === 0
+                : layoutKey === 'side-drum-right' ? index === 2
+                : (index === 0 || index === 3);
+            const nDrum = nP === 4 ? 2 : 1;
+            panelDiv.style.width = isDrum ? SIDE_DRUM_W : 'calc((100% - ' + nDrum + ' * ' + SIDE_DRUM_W + '))';
+            panelDiv.style.height = isDrum ? '100%' : '50%';
         } else if (layoutKey === 'follower') {
             panelDiv.style.width = '100%';
             panelDiv.style.height = '100%';
@@ -3520,6 +3538,9 @@ try {
             { value: 'tri-top',     label: '⊤ 1+2' },
             { value: 'tri-bottom',  label: '⊥ 2+1' },
             { value: 'quad',        label: '⊞ Quad' },
+            { value: 'side-drum-left',  label: '⊢ Drums L' },
+            { value: 'side-drum-right', label: '⊣ Drums R' },
+            { value: 'side-drum-both',  label: '⊢⊣ Drums L+R' },
         ];
         for (const o of options) {
             const opt = document.createElement('option');

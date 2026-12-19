@@ -11,5 +11,5 @@ Its terms are whatever upstream's are. If you are an upstream author and want it
 removed, please open an issue.
 
 **What was changed** (search `[b3d-fix]` in `screen.js`): arrangement numbers sent to the server
-now use the arrangement's real `a.index` instead of its list position. Also `plugin.json`
+now use the arrangement's real `a.index` instead of its list position. Also the sideways-T drum layouts (`side-drum-*`), and `plugin.json`
 name/version and a placeholder `assets/thumb.svg`. Upstream dev-only files were left out.
