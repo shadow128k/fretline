@@ -1,5 +1,5 @@
 # Changelog – Split Screen (modified copy)
-## 1.12.0-b3d.1
+## 1.1.0 (bundled with Fretline 1.1.0)
 - New sideways-T drum layouts: Drums L + 2 guitars (3P), 2 guitars + Drums R (3P), Drums L+R + 2 guitars (4P). A narrow full-height drum panel sits at the edge; guitars stack beside it.
 - Keeps the real arrangement index fix.
 ## 1.11.0-b3d.1
