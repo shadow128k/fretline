@@ -186,6 +186,18 @@
             25/50/100, and a brief red flicker when a streak breaks.
         </p>
 
+        <label for="drum4l-fx-starpower" class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer mt-3">
+            <input type="checkbox" id="drum4l-fx-starpower" checked
+                onchange="window.drum4LSetFx && window.drum4LSetFx('starPower', this.checked)">
+            Star power and solos
+        </label>
+        <p class="text-xs text-gray-500 mt-1">
+            Uses the song's clonehero_markers.json (drums only). Star power
+            phrases fill a bar on the left rail; at 50% hit the highlighted
+            note on the right lane to start it (double multiplier). Solos
+            highlight the lanes and show a SOLO % counter.
+        </p>
+
         <label for="drum4l-fx-bloom" class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer mt-3">
             <input type="checkbox" id="drum4l-fx-bloom" checked
                 onchange="window.drum4LSetFx && window.drum4LSetFx('bloom', this.checked)">
@@ -433,6 +445,7 @@
             hydrateFxBool('cinematic', 'drum4l-fx-cinematic');
             hydrateFxBool('bgReactive', 'drum4l-fx-bgreactive');
             hydrateFxBool('scoreFx', 'drum4l-fx-scorefx');
+            hydrateFxBool('starPower', 'drum4l-fx-starpower');
             const hydrateFxRange = (key, elId, valId) => {
                 const n = parseFloat(localStorage.getItem('drum_4l_bg_' + key));
                 if (!Number.isFinite(n)) return;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+- Drums: lyrics banner.
+- Drums: star power and solos from the song pack's clonehero_markers.json (new routes.py, new Settings checkbox).
+- Drums: the cyan scoring line is hidden.
+- Calibration: the Video test no longer overwrites your hit delay.
+
 ## 1.0.5
 - The FPS readout no longer stays on screen in the menu.
 - Performance: ships the exact setup tested as fixing the frame rate, including a small frame-rate log stored on your computer only.

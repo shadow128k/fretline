@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12 – Fretline 1.1.0 + Split Screen 1.12.0-b3d.1
+- **Fretline 1.1.0**: drum lyrics banner; star power and solos (reads the song pack's clonehero_markers.json, new `routes.py` backend, new Settings checkbox); the cyan scoring line is hidden; calibration fix (the Video test no longer overwrites your hit delay). Downloads: `fretline-1.1.0.zip`, `fretline-installer-1.1.0.zip`.
+- **Split Screen 1.12.0-b3d.1**: sideways-T drum layouts. Downloads: `splitscreen-1.12.0-b3d.1.zip`, `splitscreen-installer-1.12.0-b3d.1.zip`.
+
 ## 2026-12 – Split Screen
 - **Split Screen 1.12.0-b3d.1**: new sideways-T drum layouts (Drums L, Drums R, Drums L+R). Downloads: `splitscreen-1.12.0-b3d.1.zip`, `splitscreen-installer-1.12.0-b3d.1.zip`.
 

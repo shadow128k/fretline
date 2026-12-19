@@ -1,6 +1,6 @@
 // FL_BUILD: bump on EVERY edit so a stale (not reloaded) file is obvious on screen.
 (function () {
-    const FL_BUILD = 'fl-20261216-16';
+    const FL_BUILD = 'fl-20261218-35';
     window.__FL_BUILD = FL_BUILD;
     // True only when the host HUD (#player-hud / #hud-avoffset) is really visible. Split Screen fades #player-hud
     // to opacity 0 once playback starts and hides it in follower windows, so an in-flow counter would vanish.
@@ -2314,10 +2314,9 @@ var __FL = window.__FL = window.__FL || {};
                     btn('Try again', true, startVideo); btn('Back', false, intro);
                     return;
                 }
-                const H = window.b3dGetGuitarAudioLag();
-                const av = Math.round(r.offset - H);   // visual lag minus audio lag, same rule as the drum calibrator
+                const av = Math.round(r.offset);   // raw visual lag; audio lag is NOT subtracted (same rule as the drum calibrator)
                 big.textContent = (av > 0 ? '+' : '') + av + ' ms'; big.style.color = '#22c55e';
-                msg.textContent = 'Video offset = your visual lag ' + r.offset + ' ms minus audio lag ' + H + ' ms (' + r.count + ' plucks, spread ' + r.spread + ' ms). Saving sets the global A/V offset (same as [ and ]).';
+                msg.textContent = 'Video offset = your measured visual lag ' + r.offset + ' ms (' + r.count + ' plucks, spread ' + r.spread + ' ms). Saving sets the global A/V offset (same as [ and ]).';
                 btn('Save', true, () => { window.b3dSetGuitarOffset(av); intro(); });
                 btn('Try again', false, startVideo); btn('Back', false, intro);
             }, Math.max(0, endMs)));
@@ -13910,11 +13909,26 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             return Number.isFinite(n) ? Math.max(-300, Math.min(300, n)) : 0;
         } catch (_) { return 0; }
     })();
+    // Saved hit log (Shawn, 18 Dec): every pad hit, rejection, missed note, restart and calibration
+    // change, kept in localStorage 'fl_hitlog' (last 6000 entries) so it can be read back from disk.
+    const _HL = { a: null, t: 0 };
+    function _hlFlush() { _HL.t = 0; try { if (_HL.a) localStorage.setItem('fl_hitlog', JSON.stringify(_HL.a)); } catch (_) {} }
+    function _hitLogPush(rec) {
+        try {
+            if (!_HL.a) { try { _HL.a = JSON.parse(localStorage.getItem('fl_hitlog') || '[]'); } catch (_) { _HL.a = []; } if (!Array.isArray(_HL.a)) _HL.a = []; }
+            rec.w = Date.now(); _HL.a.push(rec);
+            if (_HL.a.length > 6000) _HL.a.splice(0, _HL.a.length - 6000);
+            if (!_HL.t) _HL.t = setTimeout(_hlFlush, 1500);
+        } catch (_) {}
+    }
+    try { window.addEventListener('beforeunload', _hlFlush); } catch (_) {}
+    window.__flHitLog = function () { return _HL.a || []; };
     window.drum4LGetHitOffset = function () { return _hitOffsetMs; };
     window.drum4LSetHitOffset = function (ms) {
         const n = Math.round(Math.max(-300, Math.min(300, Number(ms) || 0)));
         _hitOffsetMs = n;
         try { localStorage.setItem(LS_HIT_OFFSET, String(n)); } catch (_) {}
+        _hitLogPush({ k: 'cal', key: 'hitOffset', v: n });
         try { window.dispatchEvent(new CustomEvent('drum_4l:hit_offset', { detail: { ms: n } })); } catch (_) {}
         return n;
     };
@@ -13925,10 +13939,19 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
     // is calibrated (audio lag until then).
     const LS_AUDIO_LAG = 'drum_4l_audio_lag_ms';
     const LS_VISUAL_LAG = 'drum_4l_visual_lag_ms';
+    // One-time fix (Shawn, 18 Dec): the video test used to overwrite the hit delay with its own result.
+    // Put the hit delay back to the saved audio test result.
+    try {
+        if (localStorage.getItem('drum_4l_hitfix_1') !== '1') {
+            const a = parseFloat(localStorage.getItem(LS_AUDIO_LAG));
+            if (Number.isFinite(a)) { _hitOffsetMs = Math.round(Math.max(-300, Math.min(300, a))); localStorage.setItem(LS_HIT_OFFSET, String(_hitOffsetMs)); }
+            localStorage.setItem('drum_4l_hitfix_1', '1');
+        }
+    } catch (_) {}
     function _readNum(k) {
         try { const v = localStorage.getItem(k); if (v === null) return null; const n = parseFloat(v); return Number.isFinite(n) ? n : null; } catch (_) { return null; }
     }
-    function _writeNum(k, n) { try { localStorage.setItem(k, String(Math.round(n))); } catch (_) {} if (k === LS_VISUAL_LAG) _visLag = Math.round(n); }
+    function _writeNum(k, n) { try { localStorage.setItem(k, String(Math.round(n))); } catch (_) {} if (k === LS_VISUAL_LAG) _visLag = Math.round(n); _hitLogPush({ k: 'cal', key: k, v: Math.round(n) }); }
     let _visLag = _readNum(LS_VISUAL_LAG);
     // Show FPS: single setting, 'fpsVisible' (highway canvas counter). The drum-only DOM counter was merged into it.
     // Performance mode: look-changing trade-offs (pixel ratio 1, no pad spot lights, no bloom). Default off.
@@ -14123,15 +14146,16 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     btn('Try again', true, start); btn('Back', false, back);
                     return;
                 }
-                const audioLag = _readNum(LS_AUDIO_LAG) ?? _hitOffsetMs;
-                const av = Math.round(r.offset - audioLag);
+                // Video offset = raw measured visual lag. Audio lag (speaker/audio-out delay) is NOT subtracted:
+                // the Video test is silent, so it is not in this number.
+                const av = Math.round(r.offset);
                 big.textContent = (av > 0 ? '+' : '') + av + ' ms'; big.style.color = '#22c55e';
-                msg.textContent = 'Video offset = your visual lag ' + r.offset + ' ms minus audio lag ' + audioLag +
+                msg.textContent = 'Video offset = your measured visual lag ' + r.offset +
                     ' ms (' + r.count + ' hits, spread ' + r.spread + ' ms). Drum-only video offset now: ' + Math.round(_avOffsetSec() * 1000) + ' ms.';
                 btn('Save', true, () => {
                     window.drum4LSetAvOffset(av);
                     _writeNum(LS_VISUAL_LAG, r.offset);
-                    window.drum4LSetHitOffset(r.offset);   // window now straddles the line
+                    // (The video test no longer touches the hit delay: that comes from the audio test only. Shawn, 18 Dec.)
                     back();
                 });
                 btn('Try again', false, start);
@@ -14919,6 +14943,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         vibrancy: 0.85,   // lane stripe / halo / ghost opacity strength
         ghostOpacity: 0.35, // 0-1: how solid ghost notes and their halo are
         scoreFx: true,    // 2D overlay: +N pops, combo rings, streak-break wash
+        starPower: true,  // star power + solo markers from the song's clonehero_markers.json
         bgIntensity: 0.5, // background-ambience density/strength
         bgReactive: true, // background reacts to the audio analyser
     };
@@ -15219,6 +15244,31 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         let _multHud = null;   // multiplier housing + streak lights (strike bar, right side)
         let _strikeGroup = null, _strikeSegMats = [], _strikeKickMat = null, _strikeFlash = null, _strikeChromeMat = null, _kickThump = 0, _kickGlow = [], _kickLights = [];
         let _winMesh = null, _winGeo = null, _winMat = null, _winEdgeMat = null;
+        let _gemMeshes = [];   // the gems on our strike bar (to find where their bottom edge is on screen)
+        let _barFront = null;  // the 3D strike bar's front top edge: { y, z(x) } in world units (set when the bar is built)
+        let _hitZ = 0;         // where along the board notes are drawn at the moment they should be hit
+        const _hzV = [], _hzB = { b: null };
+        function _calcHitZ() {
+            // Moves the game's scoring line (and the hit window with it) so that, from the camera, it sits
+            // on the front top edge of the 3D strike bar. Falls back to the gems' bottom edge.
+            _hitZ = 0;
+            if (!cam || !_gemMeshes.length) return;
+            try {
+                const P = _hzV[0] || (_hzV[0] = new T.Vector3()), D = _hzV[1] || (_hzV[1] = new T.Vector3()), B = _hzB.b || (_hzB.b = new T.Box3());
+                let g = _gemMeshes[0], bx = 1e9;
+                for (const m of _gemMeshes) { m.getWorldPosition(P); if (Math.abs(P.x) < bx) { bx = Math.abs(P.x); g = m; } }
+                B.setFromObject(g); g.parent.getWorldPosition(P);
+                const cx = (B.min.x + B.max.x) / 2, drop = _archU.value * cx * cx;
+                if (_barFront) P.set(cx, _barFront.y - drop, _barFront.z(cx));
+                else P.set(cx, P.y - drop, B.max.z);
+                D.copy(P).sub(cam.position);
+                const y0 = 0.1 * K - drop;
+                if (Math.abs(D.y) < 1e-6) return;
+                const s = (y0 - cam.position.y) / D.y;
+                if (s > 0 && Number.isFinite(s)) _hitZ = cam.position.z + s * D.z;
+            } catch (_) { _hitZ = 0; }
+        }
+        let _scoreLine = null;   // where the game judges hits, drawn as a line longer than the strike bar
         // Fretboard lines: faint beat lines, a little stronger on bar lines,
         // scrolling with the chart's tempo map (bundle.beats).
         let _beatGroup = null, _beatGeo = null, _beatMat = null, _barMat = null;
@@ -15274,6 +15324,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         let _fxCanvas = null, _fxCtx = null;
         let _fxDpr = 1;                    // backing-store scale (CSS→device px)
         let _fxParentOrigPosition = null;  // parent position to restore on teardown
+        // Lyrics banner overlay (2D canvas sibling, same approach as the guitar view)
+        let _lyCanvas = null, _lyCtx = null, _lyDpr = 1, _lyDirty = false, _lyParentOrigPosition = null;
         let _scorePops = Array.from({ length: 12 }, () => ({ active: false, x: 0, z: 0, bornMs: 0, text: '' }));
         const _SCORE_BURST_N = 36;
         let _scoreBursts = Array.from({ length: 2 }, () => ({
@@ -15292,6 +15344,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         function _clipTree(o) {
             if (!o || !_clipPlanes) return;
             o.traverse((c) => {
+                if (c.userData && c.userData.noClip) return;
                 const ms = c.material ? (Array.isArray(c.material) ? c.material : [c.material]) : [];
                 for (const m of ms) if (m.clippingPlanes !== _clipPlanes) { m.clippingPlanes = _clipPlanes; m.needsUpdate = true; }
             });
@@ -15386,7 +15439,132 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         let _hits = 0, _misses = 0;
         let _streak = 0, _bestStreak = 0;
         let _score = 0;
-        const _mult = () => Math.min(4, 1 + Math.floor(_streak / 10));
+        const _multBase = () => Math.min(4, 1 + Math.floor(_streak / 10));
+        const _mult = () => _multBase() * (_spActive ? 2 : 1);   // star power doubles the multiplier (up to x8)
+
+        /* ── Star power + solo (song's clonehero_markers.json, times in seconds) ── */
+        let _spRanges = [], _soloRanges = [], _spFetchTok = 0, _spLoadedKey = null;
+        let _spBar = 0, _spActive = false, _spPhr = [], _spActNote = null, _spPrevBeat = null;
+        let _spFlash = 0, _spGainFlash = 0, _spBeatsRef = null, _spHud = null;
+        let mSpHalo = null, mSpAct = null;
+        const _SP_ACT_LANE = LANE_COUNT - 1;   // rightmost pad lane starts star power
+        const _SP_MIN = 0.5, _SP_PHRASE = 0.25, _SP_BEATS = 32;   // 50% to start, 25% per phrase, full bar = 8 measures of 4
+        function _spOn() { return fx.starPower !== false; }
+        function _spParse(j) {
+            const d = j && j.instruments && j.instruments.drums;
+            const rng = (a) => (Array.isArray(a) ? a : []).map(r => ({ s: +(r && r.start), e: +(r && r.end) }))
+                .filter(r => isFinite(r.s) && isFinite(r.e) && r.e > r.s).sort((a, b) => a.s - b.s);
+            _spRanges = rng(d && d.star_power);
+            _soloRanges = rng(d && (d.solos || d.solo));
+        }
+        function _spAnnotate() {
+            const notes = _cachedRealNotes || [];
+            _spPhr = _spRanges.map(() => ({ tot: 0, hit: 0, failed: false, done: false }));
+            let j = 0;
+            for (const n of notes) {
+                n.sp = -1;
+                while (j < _spRanges.length && _spRanges[j].e < n.t - 0.001) j++;
+                if (j < _spRanges.length && n.t >= _spRanges[j].s - 0.001) { n.sp = j; _spPhr[j].tot++; }
+            }
+        }
+        function _spResetState() {
+            _spBar = 0; _spActive = false; _spActNote = null; _spPrevBeat = null; _spFlash = 0; _spGainFlash = 0;
+            for (const p of _spPhr) { p.hit = 0; p.failed = false; p.done = false; }
+        }
+        function _spLoad() {
+            _spRanges = []; _soloRanges = []; _spAnnotate(); _spResetState();
+            const cs = window.slopsmith && window.slopsmith.currentSong;
+            const fn = cs && cs.filename;
+            if (!fn) return;
+            const tok = ++_spFetchTok;
+            fetch('/api/plugins/fretline/markers?filename=' + encodeURIComponent(fn))
+                .then(r => (r.ok ? r.json() : null))
+                .then(j => { if (tok !== _spFetchTok || !j) return; _spParse(j); _spAnnotate(); _spResetState(); })
+                .catch(() => {});
+        }
+        function _spBeatPos(t) {
+            const b = _spBeatsRef;
+            if (!b || b.length < 2) return t * 2;   // no beat grid: assume 120 bpm
+            let lo = 0, hi = b.length;
+            while (lo < hi) { const m = (lo + hi) >> 1; if (b[m].time <= t) lo = m + 1; else hi = m; }
+            const i = lo - 1;
+            if (i < 0) return (t - b[0].time) / ((b[1].time - b[0].time) || 0.5);
+            if (i >= b.length - 1) return (b.length - 1) + (t - b[b.length - 1].time) / ((b[b.length - 1].time - b[b.length - 2].time) || 0.5);
+            return i + (t - b[i].time) / ((b[i + 1].time - b[i].time) || 0.5);
+        }
+        function _spTick(t) {
+            if (!_spOn()) { _spActive = false; _spActNote = null; return; }
+            if (_spLoadedKey !== _cachedDrumTabKey) { _spLoadedKey = _cachedDrumTabKey; _spLoad(); }
+            const bp = _spBeatPos(t);
+            if (_spActive && _spPrevBeat !== null) {
+                const db = bp - _spPrevBeat;
+                if (db > 0 && db < 4) _spBar -= db / _SP_BEATS;   // a bigger jump is a seek: no drain
+                if (_spBar <= 0) { _spBar = 0; _spActive = false; }
+            }
+            _spPrevBeat = bp;
+            if (!_spActive && _spBar >= _SP_MIN) {
+                const a = _spActNote;
+                if (!a || _hitKeys.has(_hitKey(a.t, a.lane, a.cym)) || _missedKeys.has(_hitKey(a.t, a.lane, a.cym))) {
+                    _spActNote = null;
+                    const arr = _cachedRealNotes || [];
+                    for (let i = Math.max(0, _walkIdx - 2); i < arr.length; i++) {
+                        const n = arr[i];
+                        if (n.t <= t + 0.15 || n.lane !== _SP_ACT_LANE) continue;
+                        if (_hitKeys.has(_hitKey(n.t, n.lane, n.cym)) || _missedKeys.has(_hitKey(n.t, n.lane, n.cym))) continue;
+                        _spActNote = n; break;
+                    }
+                }
+            } else _spActNote = null;
+        }
+        function _spOnHit(n) {
+            if (!_spOn()) return;
+            if (n.sp >= 0) {
+                const p = _spPhr[n.sp];
+                if (p && !p.failed) {
+                    p.hit++;
+                    if (p.hit >= p.tot && !p.done) { p.done = true; _spBar = Math.min(1, _spBar + _SP_PHRASE); _spGainFlash = 1; }
+                }
+            }
+            if (n === _spActNote && !_spActive && _spBar >= _SP_MIN) { _spActive = true; _spFlash = 1; _spActNote = null; }
+        }
+        function _spSolo(t) {
+            for (const r of _soloRanges) {
+                if (t >= r.s && t <= r.e) return { pct: Math.min(100, Math.max(0, Math.floor((t - r.s) / (r.e - r.s) * 100))) };
+                if (r.s > t) break;
+            }
+            return null;
+        }
+        function _spHudHtml() {
+            if (!_spOn()) return '';
+            let h = '';
+            const so = _spSolo(_latestTime);
+            if (so) h += `<div style="color:#60a5fa;font-weight:700;font-size:15px;margin-top:4px">SOLO ${so.pct}%</div>` +
+                `<div style="width:120px;height:6px;background:rgba(15,23,42,0.6);border-radius:3px"><div style="width:${so.pct}%;height:6px;background:#60a5fa;border-radius:3px"></div></div>`;
+            if (_spRanges.length) {
+                const label = _spActive ? 'STAR POWER ACTIVE' : (_spBar >= _SP_MIN ? 'STAR POWER READY' : 'Star power');
+                h += `<div style="color:#facc15;font-weight:700;font-size:13px;margin-top:4px">${label} ${Math.round(_spBar * 100)}%</div>`;
+            }
+            return h;
+        }
+        function _spMat(act) {
+            if (!mSpHalo) mSpHalo = new T.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.95, side: T.DoubleSide, depthWrite: false });
+            if (!mSpAct) mSpAct = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, side: T.DoubleSide, depthWrite: false });
+            return act ? mSpAct : mSpHalo;
+        }
+        function _spDisposeMats() { if (mSpHalo) mSpHalo.dispose(); if (mSpAct) mSpAct.dispose(); mSpHalo = mSpAct = null; }
+        function _spBarUpdate(dt) {
+            const h = _spHud; if (!h) return;
+            _spFlash = Math.max(0, _spFlash - dt * 2); _spGainFlash = Math.max(0, _spGainFlash - dt * 3);
+            const on = _spOn(), v = on ? _spBar * 10 : 0;
+            const ready = on && !_spActive && _spBar >= _SP_MIN;
+            const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
+            for (let i = 0; i < h.lights.length; i++) {
+                const L = h.lights[i], fill = Math.min(1, Math.max(0, v - i));
+                L.m.color.setHex(fill > 0 ? 0xfacc15 : 0x2e333f);
+                L.m.emissive.setHex(fill > 0 ? 0xfacc15 : 0x000000);
+                L.m.emissiveIntensity = fill > 0 ? (0.3 + 0.9 * fill + (ready ? 0.8 * pulse : 0) + (_spActive ? 0.8 + 0.6 * pulse : 0) + 1.2 * _spGainFlash + 1.5 * _spFlash) : 0;
+            }
+        }
         // [{lane, wall, kind}] — wall is performance.now(); kind drives
         // the colour of the lane flash (green=hit, red=miss/wrong).
         const _laneFlashes = [];
@@ -15548,6 +15726,29 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             _hudEl = null; _hudHtml = '';
         }
 
+        // Clone Hero style timing readout: last hits as ticks on an early/late bar, average, and the last rejection reason.
+        let _accCache = '';
+        function _accuracyHtml() {
+            if (!_tDirty) return _accCache;
+            _tDirty = false;
+            const W = 120, R = 100;   // bar width px, +/- ms range shown
+            const okE = _tLog.filter(x => x.ok).map(x => x.e);
+            const avg = okE.length ? Math.round(okE.reduce((a, b) => a + b, 0) / okE.length) : null;
+            let ticks = '';
+            const n = _tLog.length;
+            for (let i = 0; i < n; i++) {
+                const x = _tLog[i];
+                const px = Math.round(W / 2 + Math.max(-R, Math.min(R, x.e)) / R * (W / 2));
+                const col = !x.ok ? '#f87171' : Math.abs(x.e) <= 28 ? '#4ade80' : (x.e < 0 ? '#38bdf8' : '#fbbf24');
+                ticks += `<div style="position:absolute;left:${px - 1}px;top:0;width:2px;height:10px;background:${col};opacity:${(0.35 + 0.65 * (i + 1) / n).toFixed(2)}"></div>`;
+            }
+            const last = _tLog.length ? _tLog[_tLog.length - 1] : null;
+            const fmt = (v) => (v > 0 ? '+' : '') + v + ' ms';
+            return (_accCache = `<div style="margin-top:6px;font-size:11px;color:#94a3b8">early \u2190 \u2192 late</div>` +
+                `<div style="position:relative;width:${W}px;height:10px;background:rgba(15,23,42,0.6);border-radius:3px"><div style="position:absolute;left:${W / 2}px;top:-2px;width:1px;height:14px;background:#e2e8f0"></div>${ticks}</div>` +
+                `<div style="font-size:11px;color:#cbd5e1">${last ? 'last ' + fmt(last.e) : 'no hits yet'}${avg !== null ? ' \u00b7 avg ' + fmt(avg) : ''}</div>` +
+                (_lastRej ? `<div style="font-size:11px;color:#f87171;max-width:230px">${_lastRej.replace(/</g, '&lt;')}</div>` : ''));
+        }
         function _refreshHud() {
             if (!_hudEl) return;
             const total = _hits + _misses;
@@ -15558,7 +15759,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 `<div style="color:${comboColor};font-weight:600;font-size:18px">${_streak} streak</div>` +
                 `<div style="font-weight:600">${_score.toLocaleString()} pts</div>` +
                 `<div>${_hits}/${total} (${pct}%)</div>` +
-                (_bestStreak ? `<div style="color:#94a3b8;font-size:11px">best ${_bestStreak}</div>` : '');
+                (_bestStreak ? `<div style="color:#94a3b8;font-size:11px">best ${_bestStreak}</div>` : '') + _spHudHtml() + _accuracyHtml();
             if (_html !== _hudHtml) { _hudHtml = _html; _hudEl.innerHTML = _html; }   // only touch the DOM when text changed
         }
         let _hudHtml = '';
@@ -15639,13 +15840,13 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         const _MULT_COL = ['#cbd5e1', '#86efac', '#fde047', '#fb923c'];
         function _multUpdate(dt) {
             const h = _multHud;
-            const mult = _mult();
+            const mult = _multBase(), dm = _mult();
             const filled = mult >= 4 ? 10 : (_streak % 10);
             if (h.lastMult && mult > h.lastMult) h.flash = 1;
             if (h.lastFilled >= 0 && filled > h.lastFilled && filled <= 10) h.lights[filled - 1].flash = 1;
             h.lastMult = mult; h.lastFilled = filled;
             h.flash = Math.max(0, h.flash - dt * 3);
-            const col = _MULT_COL[mult - 1];
+            const col = _spActive ? '#facc15' : _MULT_COL[mult - 1];
             const ci = parseInt(col.slice(1), 16);
             for (let i = 0; i < 10; i++) {
                 const L = h.lights[i];
@@ -15655,32 +15856,651 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 L.m.color.setHex(on ? ci : 0x2e333f);
                 L.m.emissiveIntensity = on ? 0.6 + 1.6 * L.flash : 0;
             }
-            const idle = mult < 2;   // badge reads 0 until the multiplier reaches 2 (10 hits)
-            const key = (idle ? 0 : mult) + ':' + Math.round(h.flash * 10);
+            const idle = dm < 2;   // badge reads 0 until the multiplier reaches 2 (10 hits)
+            const key = (idle ? 0 : dm) + (_spActive ? 's' : '') + ':' + Math.round(h.flash * 10);
             if (key !== h.drawn) {
                 h.drawn = key;
                 const c = h.cv.getContext('2d'), S = 128, f = h.flash;
                 c.clearRect(0, 0, S, S);
                 c.beginPath(); c.arc(64, 64, 58, 0, Math.PI * 2);
-                c.fillStyle = '#12151c'; c.fill();
-                c.lineWidth = 9; c.strokeStyle = idle ? '#64748b' : col;
+                c.fillStyle = h.ref ? '#3b4256' : '#12151c'; c.fill();
+                c.lineWidth = 9; c.strokeStyle = idle ? (h.ref ? '#c3ccda' : '#64748b') : col;
                 c.globalAlpha = 0.75 + 0.25 * f; c.stroke(); c.globalAlpha = 1;
                 if (f > 0) { c.lineWidth = 4 + 10 * f; c.strokeStyle = '#ffffff'; c.globalAlpha = 0.6 * f; c.beginPath(); c.arc(64, 64, 58, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1; }
-                c.fillStyle = idle ? '#94a3b8' : (f > 0.3 ? '#ffffff' : col);
+                c.fillStyle = idle ? (h.ref ? '#ffffff' : '#94a3b8') : (f > 0.3 ? '#ffffff' : col);
                 c.font = 'bold 54px system-ui, sans-serif';
                 c.textAlign = 'center'; c.textBaseline = 'middle';
-                c.fillText(idle ? '0' : 'x' + mult, 64, 68);
+                c.fillText(idle ? '0' : 'x' + dm, 64, 68);
                 h.tex.needsUpdate = true;
             }
+        }
+
+        // ---- EXPERIMENTAL "Reference look" strike bar ----
+        let _refOwn = [];   // materials / textures to free with the strike group
+        function _refOn() { try { return localStorage.getItem('fretline_x_ref_look') !== '0'; } catch (_) { return true; } }
+        function _brushedTex(base, spread) {
+            const cv = document.createElement('canvas'); cv.width = 256; cv.height = 4;
+            const c = cv.getContext('2d');
+            for (let x = 0; x < 256; x++) { const v = Math.round(base + (Math.random() - 0.5) * spread); c.fillStyle = 'rgb(' + v + ',' + v + ',' + (v + 4) + ')'; c.fillRect(x, 0, 1, 4); }
+            const t = new T.CanvasTexture(cv);
+            t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / (9 * K), 1 / (9 * K));
+            _refOwn.push(t); return t;
+        }
+        let _refFx = null, _refHalf = 0, _refY = 0, _refRoot = null, _refInner = 1;
+        let _refWorld = false;   // true: the bar is a real 3D object lying on the board
+        const _refV = { p: null };
+        // Reference framing: the bar (caps included) fills about half the view width and
+        // sits a little below the middle, as in the reference picture.
+        function _refFrame() {
+            if (!cam) return;
+            if (!_refRoot || !(_refWorld || (_multHud && _multHud.ref))) { if (cam.view && cam.view.enabled) cam.clearViewOffset(); if (cam.zoom !== 1) { cam.zoom = 1; cam.updateProjectionMatrix(); } return; }
+            if (cam.view) cam.view.enabled = false;
+            cam.zoom = 1; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+            const V = _refV.p || (_refV.p = new T.Vector3()), P = _refV.q || (_refV.q = new T.Vector3());
+            const v = V.set(_refInner, 0, 0).project(cam);
+            if (!(v.x > 0.02)) return;
+            // Board width at the strike line: 687 of the reference's 1685 pixels.
+            const wide = Math.min(1, Math.max(0.55, 2.925 / cam.aspect));
+            const z = 0.403 * wide / v.x;
+            cam.zoom = z;
+            const H = 1000, W = H * cam.aspect;
+            // Strike line centre sits where it does in the reference: (771, 350) of 1685 x 576.
+            cam.setViewOffset(W, H, 0.0849 * wide * W / 2, (-0.215 - v.y * z) * H / 2, W, H);
+            // Panel parallel to the screen, so one panel unit is one reference pixel. A small
+            // shear (nearer parts sit lower) shows the top faces without moving the outline.
+            const f = 0.86, k = f * 2 * _refInner / 678.6;
+            P.set(0, 0, 0).sub(cam.position).multiplyScalar(f).add(cam.position);
+            if (_refWorld) return;
+            _refRoot.matrixAutoUpdate = false;
+            _refRoot.matrix.compose(P, cam.quaternion, _refV.s || (_refV.s = new T.Vector3()));
+            _refV.s.set(k, k, k);
+            _refRoot.matrix.compose(P, cam.quaternion, _refV.s);
+            _refRoot.matrix.multiply((_refV.m || (_refV.m = new T.Matrix4())).set(1, 0, 0, 0, 0, 1, -0.22, 0.22 * 12, 0, 0, 1, 0, 0, 0, 0, 1));
+            _refRoot.matrixWorldNeedsUpdate = true;
+        }
+        // Honeycomb force field: glowing hex cell edges with brighter, randomly lit cells.
+        function _hexTex() {
+            const W = 512, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'), r = 9, hw = Math.sqrt(3) * r;
+            const cols = Math.round(W / hw), sx = W / cols;
+            for (let row = -1; row < H / (1.5 * r) + 1; row++) for (let col = -1; col <= cols; col++) {
+                const cx = col * sx + (row & 1 ? sx / 2 : 0), cy = row * 1.5 * r;
+                for (const dx of [0, W]) {
+                    c.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const x = cx + dx + r * Math.cos(a), y = cy + r * Math.sin(a); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.closePath();
+                    const lit = Math.random(); c.fillStyle = 'rgba(255,110,20,' + (lit > 0.85 ? 0.55 : 0.12 + 0.12 * lit) + ')'; c.fill();
+                    c.lineWidth = 1.6; c.strokeStyle = 'rgba(255,190,110,0.9)'; c.stroke();
+                }
+            }
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; _refOwn.push(t); return t;
+        }
+        // Streaming energy: fast comet-like streaks of light racing along the bar.
+        function _streakTex() {
+            const W = 512, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'); c.globalCompositeOperation = 'lighter';
+            for (let n = 0; n < 70; n++) {
+                const y = 4 + Math.random() * (H - 8), x = Math.random() * W, len = 30 + Math.random() * 120, th = 1 + Math.random() * 2.5;
+                for (const dx of [0, -W, W]) {
+                    const g = c.createLinearGradient(x + dx, 0, x + dx + len, 0);
+                    g.addColorStop(0, 'rgba(255,90,0,0)'); g.addColorStop(0.85, 'rgba(255,150,40,0.7)'); g.addColorStop(1, 'rgba(255,235,190,1)');
+                    c.fillStyle = g; c.fillRect(x + dx, y - th / 2, len, th);
+                }
+            }
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; _refOwn.push(t); return t;
+        }
+        // Unstable glow: very soft, wide pools of brightness (no visible pattern), drifting along the bar.
+        function _surgeTex(seed) {
+            const W = 256, H = 32, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'); c.globalCompositeOperation = 'lighter';
+            let r = seed * 9301 + 49297; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+            for (let n = 0; n < 7; n++) { const x = rnd() * W, w = 30 + rnd() * 60, a = 0.35 + rnd() * 0.5;
+                for (const dx of [0, -W, W]) { const g = c.createRadialGradient(x + dx, H / 2, 0, x + dx, H / 2, w);
+                    g.addColorStop(0, 'rgba(255,150,50,' + a + ')'); g.addColorStop(1, 'rgba(255,80,0,0)'); c.fillStyle = g; c.fillRect(x + dx - w, 0, 2 * w, H); } }
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; _refOwn.push(t); return t;
+        }
+        // Uneven surge: brightness wobbles at several speeds with sudden short dips, like unstable energy.
+        function _surge(t, k) { const b = Math.floor(t * 7 + k * 3.7), h = Math.abs(Math.sin(b * 127.1 + k * 31.7) * 43758.5) % 1;
+            return 0.62 + 0.18 * Math.sin(t * 2.3 + k) + 0.1 * Math.sin(t * 5.9 + 2 * k) + 0.06 * Math.sin(t * 13.7 + 3 * k) - (h > 0.86 ? 0.35 : 0) + (h < 0.06 ? 0.25 : 0); }
+        // Which energy look to use (1 molten, 2 plasma ribbons, 3 electric arcs, 4 honeycomb field, 5 streaming streaks).
+        function _energyStyle() { try { const v = +localStorage.getItem('fretline_x_energy_style'); return v >= 1 && v <= 6 ? v : 6; } catch (_) { return 1; } }
+        // Viscous energy: thick, slowly warping blobs of molten orange (seamless left to right).
+        function _fluidTex(seed) {
+            const W = 256, H = 64, P = 8, PY = 3;
+            let sd = 1234 + seed * 977; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+            const g = []; for (let i = 0; i < 64 * 16; i++) g.push(rnd());
+            const lat = (ix, iy, px, py) => g[((iy % py + py) % py) * 64 + ((ix % px + px) % px)];
+            const noise = (x, y, px, py) => { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+                const a = lat(ix, iy, px, py), b = lat(ix + 1, iy, px, py), c = lat(ix, iy + 1, px, py), d = lat(ix + 1, iy + 1, px, py);
+                return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy; };
+            const fbm = (x, y) => noise(x * P, y * PY, P, 16) * 0.6 + noise(x * P * 2, y * PY * 2, P * 2, 16) * 0.3 + noise(x * P * 4, y * PY * 4, P * 4, 16) * 0.1;
+            const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'), img = c.createImageData(W, H);
+            for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+                const u = x / W, v = y / H, wx = fbm(u + 0.3, v), wy = fbm(u + 0.7, v + 0.4);
+                let n = fbm(u + 0.25 * (wx - 0.5), v + 0.6 * (wy - 0.5));
+                n = Math.pow(Math.max(0, Math.min(1, (n - 0.22) / 0.45)), 1.3);   // thick bright blobs, dark between
+                const edge = Math.sin(Math.PI * v), a = n * (0.35 + 0.65 * edge), i = (y * W + x) * 4;
+                img.data[i] = 255; img.data[i + 1] = Math.round(70 + 120 * n * n); img.data[i + 2] = Math.round(10 + 50 * n * n * n); img.data[i + 3] = Math.round(255 * a);
+            }
+            c.putImageData(img, 0, 0);
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping;
+            _refOwn.push(t); return t;
+        }
+        // Liquid plasma, like a charged energy beam: smooth flowing ribbons with a white-hot
+        // core and an orange aura, seamless left to right.
+        function _plasmaTex(seed) {
+            const W = 512, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+            for (let n = 0; n < 5; n++) {
+                const amp = 6 + Math.random() * 12, ph = Math.random() * 6.28, f = 1 + Math.floor(Math.random() * 3), yc = H * (0.3 + 0.4 * Math.random());
+                const path = () => { c.beginPath(); for (let x = 0; x <= W; x += 4) { const y = yc + amp * Math.sin(x / W * 6.283 * f + ph) + 4 * Math.sin(x / W * 6.283 * (f + 2) + ph * 2); x ? c.lineTo(x, y) : c.moveTo(x, y); } };
+                for (const pass of [[26, 'rgba(255,70,0,0.12)', 0], [14, 'rgba(255,100,10,0.25)', 0], [6, 'rgba(255,140,40,0.5)', 0], [2.2, 'rgba(255,205,150,0.85)', 0]]) {
+                    c.lineWidth = pass[0]; c.strokeStyle = pass[1]; path(); c.stroke();
+                }
+            }
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping;
+            _refOwn.push(t); return t;
+        }
+        // Electric arcs: jagged hot-white strands with an orange glow, seamless left to right.
+        function _arcTex() {
+            const W = 512, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'); c.globalCompositeOperation = 'lighter'; c.lineJoin = 'round';
+            for (let n = 0; n < 7; n++) {
+                const pts = [], y0 = H * (0.2 + 0.6 * Math.random()), steps = 40;
+                let y = y0;
+                for (let j = 0; j <= steps; j++) { y += (Math.random() - 0.5) * 14 + (y0 - y) * 0.25; pts.push([j / steps * W, Math.max(4, Math.min(H - 4, y))]); }
+                pts[steps][1] = pts[0][1];
+                for (const pass of [[9, 'rgba(255,90,0,0.18)'], [4, 'rgba(255,150,30,0.45)'], [1.4, 'rgba(255,240,200,0.95)']]) {
+                    c.lineWidth = pass[0]; c.strokeStyle = pass[1]; c.beginPath();
+                    pts.forEach((p, k) => k ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+                }
+            }
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping;
+            _refOwn.push(t); return t;
+        }
+        // Flame-like streaks, seamless left to right: white-yellow centre fading to orange.
+        function _energyTex() {
+            const W = 512, H = 64, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+            const c = cv.getContext('2d'); c.globalCompositeOperation = 'lighter';
+            for (let i = 0; i < 240; i++) {
+                const hot = Math.random(), x = Math.random() * W, y = H * 0.5 + (Math.random() - 0.5) * H * (hot > 0.75 ? 0.2 : 0.6);
+                const rx = 8 + Math.random() * 30, ry = 2 + Math.random() * (hot > 0.75 ? 4 : 11);
+                const rgb = hot > 0.93 ? '255,200,90' : hot > 0.6 ? '255,110,8' : '200,45,0';
+                for (const dx of [-W, 0, W]) {
+                    c.save(); c.translate(x + dx, y); c.scale(rx, ry);
+                    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+                    g.addColorStop(0, 'rgba(' + rgb + ',0.55)'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
+                    c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
+                }
+            }
+            const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping;
+            _refOwn.push(t); return t;
+        }
+        // Real 3D strike bar lying on the board (rebuild, step 1: the curved plate and its
+        // glowing front edge). World units; z = 0 is the strike line, +z toward the player.
+        function _buildRefWorld(floorW) {
+            const inner = floorW / 2 + (_boardStyle() === 'wood' ? RAIL_W : 0);
+            const own = (m) => { _refOwn.push(m); return m; };
+            _strikeGroup = new T.Group(); _strikeSegMats = [];
+            const root = new T.Group(); _strikeGroup.add(root);
+            _refRoot = root; _refInner = inner; _refWorld = true; _gemMeshes = []; _barFront = null;
+            {   // Combo pips: the same row of 10 small lights going up the lane edge as the old strike line.
+                // (The combo number itself is not added to the new bar yet, so its face is built but not shown.)
+                const cvP = document.createElement('canvas'); cvP.width = cvP.height = 128;
+                const texP = new T.CanvasTexture(cvP), faceP = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: texP }));
+                const lightsP = [], ledGP = new T.SphereGeometry(0.4 * K, 12, 8);
+                const lx1 = floorW / 2 + (_boardStyle() === 'wood' ? RAIL_W / 2 : 0), stepP = 1.5 * K;   // on the chrome rail lip
+                for (let i = 0; i < 10; i++) {
+                    const m = new T.MeshStandardMaterial({ color: 0x2e333f, metalness: 0.6, roughness: 0.4, emissive: 0x000000, emissiveIntensity: 1 });
+                    const l = new T.Mesh(ledGP, m);
+                    l.position.set(lx1, RAIL_H - 0.3 * K + 0.1 * K, 4.0 * K + (9 - i) * stepP);
+                    _strikeGroup.add(l);
+                    lightsP.push({ m, lvl: 0, flash: 0 });
+                }
+                _multHud = { cv: cvP, tex: texP, face: faceP, lights: lightsP, ledG: ledGP, lastMult: 0, lastFilled: -1, flash: 0, drawn: '' };
+                {   // Star power bar: 10 segments up the left rail, the mirror of the combo pips.
+                    const spL = [], ledS = new T.SphereGeometry(0.4 * K, 12, 8), lx0 = -lx1;
+                    for (let i = 0; i < 10; i++) {
+                        const m = new T.MeshStandardMaterial({ color: 0x2e333f, metalness: 0.6, roughness: 0.4, emissive: 0x000000, emissiveIntensity: 1 });
+                        const l = new T.Mesh(ledS, m);
+                        l.position.set(lx0, RAIL_H - 0.3 * K + 0.1 * K, 4.0 * K + (9 - i) * stepP);
+                        _strikeGroup.add(l);
+                        spL.push({ m });
+                    }
+                    _spHud = { lights: spL, ledG: ledS };
+                }
+            }
+            const half = inner + 1.5 * K, depth = 9 * K, bow = 0.3 * K, yBot = RAIL_H + 0.05 * K + 0.2 * (RAIL_H + 0.05 * K + 2.6 * K), thick = 2.6 * K;   // raised 20%
+            const zc = (x) => -bow * (1 - Math.pow(x / half, 2));   // middle sits further away
+            // Plate outline seen from above; shape y = -world z.
+            const N = 48, sh = new T.Shape();
+            for (let i = 0; i <= N; i++) { const x = -half + 2 * half * i / N, z = zc(x) + depth / 2; i ? sh.lineTo(x, -z) : sh.moveTo(x, -z); }
+            for (let i = N; i >= 0; i--) { const x = -half + 2 * half * i / N, z = zc(x) - depth / 2; sh.lineTo(x, -z); }
+            sh.closePath();
+            const bev = 0.35 * K;
+            const g = new T.ExtrudeGeometry(sh, { depth: thick - 1.0 * K - 2 * bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: 3, curveSegments: 8 });
+            g.rotateX(-Math.PI / 2); g.translate(0, yBot + bev, 0);
+            const bt = _brushedTex(70, 40); bt.rotation = Math.PI / 2; bt.repeat.set(1 / (60 * K), 1 / (14 * K));   // fine streaks running along the bar
+            // Same high-resolution brushed metal as the straps, kept black; streaks run along the bar.
+            const pcv = (window.__flBrush_pcv = window.__flBrush_pcv || (() => { const pcv = document.createElement('canvas'); pcv.width = 8; pcv.height = 16384; const pcx = pcv.getContext('2d'); { let v = 0; for (let y = 0; y < 16384; y++) { v = v * 0.55 + (Math.random() - 0.5) * 40; const gq = Math.max(0, Math.min(255, Math.round(178 + v + (Math.random() - 0.5) * 26))); pcx.fillStyle = 'rgb(' + gq + ',' + gq + ',' + (gq + 3) + ')'; pcx.fillRect(0, y, 8, 1); } } return pcv; })());   // made once, reused every song
+            const pbT = new T.CanvasTexture(pcv); pbT.colorSpace = T.SRGBColorSpace; pbT.wrapS = pbT.wrapT = T.RepeatWrapping; pbT.anisotropy = 16; pbT.repeat.set(1, 3.5 / (11.9 * K)); _refOwn.push(pbT);
+            const plateM = own(new T.MeshStandardMaterial({ map: pbT, bumpMap: pbT, bumpScale: 0.6, color: 0x2a2c31, metalness: 1, roughness: 0.5, envMapIntensity: 0.4 }));   // brushed aluminium, satin not mirror
+            g.dispose();   // the bar is built later as one solid piece, once the gem holes are known
+            _hitBarMat = plateM; _gHitBar = null; _hitBarMesh = null;
+            // Inlaid gems: one glassy rounded block per lane, set into a dark pocket in the
+            // plate's top face, with a tiny screw at each pocket corner.
+            const yTopP = yBot + thick;
+            {   // Front top edge of the bar as the player sees it: the middle of its rounded corner (bevel 0.22 K, see the bar below).
+                const bc = 0.22 * K * (1 - Math.SQRT1_2);
+                _barFront = { y: yTopP - bc, z: (x) => zc(x) + depth / 2 - bc };
+            }
+            const gemSpots = [], _gv = new T.Vector3();
+            const rrect = (w, d, r) => { const s = new T.Shape(), x = -w / 2, y = -d / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + d - r); s.quadraticCurveTo(x + w, y + d, x + w - r, y + d); s.lineTo(x + r, y + d); s.quadraticCurveTo(x, y + d, x, y + d - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; };
+            const gW = 0.8 * LANE_GAP, gD = 0.62 * depth, gH = 1.3 * K, gb = 0.2 * K;
+            const pocketG = new T.ShapeGeometry(rrect(gW + 1.0 * K, gD + 1.0 * K, 1.0 * K), 6); pocketG.rotateX(-Math.PI / 2);
+            const pocketM = own(new T.MeshStandardMaterial({ color: 0x0b0c0e, metalness: 0.5, roughness: 0.5 }));
+            const lipG = new T.ShapeGeometry(rrect(gW + 1.5 * K, gD + 1.5 * K, 1.3 * K), 6); lipG.rotateX(-Math.PI / 2);
+            const lipM = own(new T.MeshStandardMaterial({ color: 0x8a8f98, metalness: 0.9, roughness: 0.3, envMapIntensity: 1.2 }));
+            const gemG = new T.ExtrudeGeometry(rrect(gW - 2 * gb - 0.3 * K, gD - 2 * gb - 0.3 * K, 0.6 * K), { depth: gH - gb, bevelEnabled: true, bevelThickness: gb, bevelSize: gb, bevelSegments: 8, curveSegments: 16 });
+            gemG.rotateX(-Math.PI / 2);
+            const screwG = new T.CylinderGeometry(0.18 * K, 0.2 * K, 0.08 * K, 10);
+            const screwM = own(new T.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 1, roughness: 0.3 }));
+            const shineG = new T.PlaneGeometry(gW * 0.7, gD * 0.16); shineG.rotateX(-Math.PI / 2);
+            const coreC = document.createElement('canvas'); coreC.width = coreC.height = 64;
+            { const c = coreC.getContext('2d'), gr = c.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, 64, 64); }
+            const coreT = new T.CanvasTexture(coreC); _refOwn.push(coreT);
+            const coreG = new T.PlaneGeometry(gW * 0.9, gD * 0.9); coreG.rotateX(-Math.PI / 2);
+            const haloGG = new T.PlaneGeometry(gW * 1.5, gD * 1.7); haloGG.rotateX(-Math.PI / 2); _refOwn.push(haloGG);
+            // Cut-out in the bar: a bevelled metal edge sloping down into the hole, and a
+            // hairline gap between the hole's wall and the gem.
+            const ring = (o, i, r) => { const sh = rrect(gW + 2 * o, gD + 2 * o, r + o), h = rrect(gW + 2 * i, gD + 2 * i, r + i); sh.holes.push(h); const g = new T.ShapeGeometry(sh, 8); g.rotateX(-Math.PI / 2); g.userData.outerN = sh.extractPoints(8).shape.length; _refOwn.push(g); return g; };
+            const cutG = ring(0.45 * K, 0.1 * K, 0.7 * K), gapG = ring(0.16 * K, -0.2 * K, 0.7 * K);
+            { const p = cutG.attributes.position; for (let i = cutG.userData.outerN; i < p.count; i++) p.setY(i, -0.12 * K); cutG.computeVertexNormals(); }   // only the hole's edge slopes down; the outer edge stays flush with the bar
+            const cutM = plateM;   // same metal as the bar so the surface stays one piece
+            const gapM = own(new T.MeshBasicMaterial({ color: 0x050506 }));
+            [pocketG, lipG, gemG, screwG, shineG, coreG].forEach((g) => { g.userData.transient = true; _refOwn.push(g); });
+            for (let i = 0; i < LANE_COUNT; i++) {
+                const ln = LANES[i]; if (!ln || ln.kind === 'kick') continue;
+                const x = LANE_X0 + i * LANE_GAP, z = zc(x), col = activePalette[ln.paletteIdx];
+                const tilt = Math.atan(-(-bow * -2 * x / (half * half)));   // follow the bow
+                // Line the gem up with its lane as the player sees it (it sits above the board).
+                const C = cam && cam.position, xa = C && C.y > yTopP ? C.x + (x - C.x) * (C.y - yTopP) / C.y : x;
+                const gp = new T.Group(); gp.position.set(xa, yTopP, z); gp.rotation.y = tilt; root.add(gp);
+                gemSpots.push({ gp, x: xa, z, tilt });
+                const gm = new T.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.5, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.4 });
+                _refOwn.push(gm);
+                const gem = new T.Mesh(gemG, gm); gem.position.y = -gH + 0.35 * K; gp.add(gem); _gemMeshes.push(gem);   // stands a little proud of its hole
+                const core = new T.Mesh(coreG, own(new T.MeshBasicMaterial({ map: coreT, color: col, transparent: true, opacity: 0.4, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false })));
+                core.position.y = 0.36 * K; core.renderOrder = 6; gp.add(core);
+                const sh = new T.Mesh(shineG, own(new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, blending: T.AdditiveBlending, depthWrite: false })));
+                sh.position.set(0, 0.37 * K, -gD * 0.28); sh.renderOrder = 7; gp.add(sh);
+                const halo = new T.Mesh(haloGG, own(new T.MeshBasicMaterial({ map: coreT, color: col, transparent: true, opacity: 0.35, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false })));
+                halo.position.y = 0.03 * K; halo.renderOrder = 5;   // painted gem halo removed: it spilled colour onto the bar (fake glow)
+                _strikeSegMats.push(gm);
+            }
+            // The bar: one solid piece with a hole cut straight down into it for each gem.
+            // The rounded edge on the top (bevel) also rounds the lip of every hole.
+            {
+                const holeD = 0.95 * K;   // how deep each hole goes before its floor
+                const bar = new T.Shape(sh.getPoints(1)), barSolid = new T.Shape(sh.getPoints(1));
+                const floorG = [];
+                for (const gs of gemSpots) {
+                    const c = Math.cos(gs.tilt), sn = Math.sin(gs.tilt);
+                    const pts = rrect(gW - 0.1 * K, gD - 0.1 * K, 0.75 * K).getPoints(8);
+                    const w = pts.map((q) => { const lx = q.x, lz = -q.y; return [gs.x + lx * c + lz * sn, gs.z - lx * sn + lz * c]; });
+                    const tp = w.filter((q, i) => i === 0 || Math.hypot(q[0] - w[i - 1][0], q[1] - w[i - 1][1]) > 1e-6);
+                    if (Math.hypot(tp[0][0] - tp[tp.length - 1][0], tp[0][1] - tp[tp.length - 1][1]) < 1e-6) tp.pop();
+                    const hp = new T.Path(); tp.forEach((q, i) => i ? hp.lineTo(q[0], -q[1]) : hp.moveTo(q[0], -q[1])); hp.closePath(); bar.holes.push(hp);
+                    // Floor of the hole, so it doesn't go right through the bar.
+                    const fs = new T.Shape(); tp.forEach((q, i) => i ? fs.lineTo(q[0], -q[1]) : fs.moveTo(q[0], -q[1])); fs.closePath();
+                    const fg = new T.ShapeGeometry(fs); fg.rotateX(-Math.PI / 2); fg.translate(0, yTopP - holeD, 0); _refOwn.push(fg); floorG.push(fg);
+                }
+                const bb = 0.22 * K;
+                const bg = new T.ExtrudeGeometry(bar, { depth: thick - 2 * bb, bevelEnabled: true, bevelThickness: bb, bevelSize: bb, bevelOffset: -bb, bevelSegments: 4, curveSegments: 8 });
+                bg.rotateX(-Math.PI / 2); bg.translate(0, yBot + bb, 0); _refOwn.push(bg);
+                { const sp = bg.attributes.position; for (let i = 0; i < sp.count; i++) { const px = sp.getX(i); if (Math.abs(px) > half - bb * 1.05) sp.setX(i, Math.sign(px) * half); } sp.needsUpdate = true; bg.computeVertexNormals();
+                  /* the two ends sit under the straps: delete their faces from the model */
+                  const keep = []; for (let i = 0; i < sp.count; i += 3) { const e = (j) => Math.abs(Math.abs(sp.getX(i + j)) - half) < 1e-6; if (!(e(0) && e(1) && e(2))) keep.push(i, i + 1, i + 2); }
+                  for (const nm of ["position", "normal", "uv"]) { const at = bg.attributes[nm], sz = at.itemSize, arr = new Float32Array(keep.length * sz); keep.forEach((v, k) => { for (let c = 0; c < sz; c++) arr[k * sz + c] = at.array[v * sz + c]; }); bg.setAttribute(nm, new T.BufferAttribute(arr, sz)); }
+                  bg.clearGroups(); }
+                { /* the rounded edge at the bottom of each gem hole is not needed: delete it */
+                  const sp = bg.attributes.position, NB = 60, lo = new Array(NB).fill(1e9), hi = new Array(NB).fill(-1e9), bin = (x) => Math.max(0, Math.min(NB - 1, Math.floor((x + half) / (2 * half) * NB)));
+                  for (let i = 0; i < sp.count; i++) { const b = bin(sp.getX(i)); lo[b] = Math.min(lo[b], sp.getZ(i)); hi[b] = Math.max(hi[b], sp.getZ(i)); }
+                  const va = new T.Vector3(), vb = new T.Vector3(), vc = new T.Vector3(), keep = [];
+                  for (let i = 0; i < sp.count; i += 3) { va.fromBufferAttribute(sp, i); vb.fromBufferAttribute(sp, i + 1); vc.fromBufferAttribute(sp, i + 2); const n = vb.clone().sub(va).cross(vc.clone().sub(va)).normalize(); const cx = (va.x + vb.x + vc.x) / 3, cz = (va.z + vb.z + vc.z) / 3, b = bin(cx); const inHole = Math.abs(cx) < half - 0.01 * 0 - 1.0 * K && cz > lo[b] + 0.3 * K && cz < hi[b] - 0.3 * K; if (!(inHole && n.y < -0.05 && n.y > -0.9999)) keep.push(i, i + 1, i + 2); }
+                  for (const nm of ["position", "normal", "uv"]) { const at = bg.attributes[nm], sz = at.itemSize, arr = new Float32Array(keep.length * sz); keep.forEach((v, k) => { for (let c = 0; c < sz; c++) arr[k * sz + c] = at.array[v * sz + c]; }); bg.setAttribute(nm, new T.BufferAttribute(arr, sz)); } } { const bp = bg.attributes.position, bu = bg.attributes.uv; const bn = bg.attributes.normal; for (let i = 0; i < bp.count; i++) bu.setXY(i, bp.getX(i), bp.getY(i) + bp.getZ(i));   /* continuous all the way round: no seams */ bu.needsUpdate = true; }   // one continuous brush direction over the whole block, lips and gaps included
+                { /* delete what is left of the rounded edge at the bottom of every gem hole */
+                  const sp = bg.attributes.position, yB0 = yBot, yB1 = yBot + bb + 1e-6, yT0 = yBot + thick, key = (i) => Math.round(sp.getX(i) * 1e6) + "," + Math.round(sp.getY(i) * 1e6) + "," + Math.round(sp.getZ(i) * 1e6), par = {}, fd = (k) => { while (par[k] !== k) k = par[k] = par[par[k]]; return k; };
+                  for (let i = 0; i < sp.count; i += 3) { const yy = [0, 1, 2].map((j) => sp.getY(i + j)); if (yy.every((y) => y < yB0 + 1e-6) || yy.every((y) => y > yT0 - 1e-6)) continue; const ks = [0, 1, 2].map((j) => key(i + j)); ks.forEach((k) => { if (!(k in par)) par[k] = k; }); par[fd(ks[1])] = fd(ks[0]); par[fd(ks[2])] = fd(ks[0]); }
+                  const outerG = new Set(); for (let i = 0; i < sp.count; i++) { if (Math.abs(Math.abs(sp.getX(i)) - half) < 1e-6) { const k = key(i); if (k in par) outerG.add(fd(k)); } }
+                  const keep = []; for (let i = 0; i < sp.count; i += 3) { const yy = [0, 1, 2].map((j) => sp.getY(i + j)), k = key(i); const holeBottomEdge = (k in par) && !outerG.has(fd(k)) && yy.every((y) => y < yB1) && !yy.every((y) => y < yB0 + 1e-6); if (!holeBottomEdge) keep.push(i, i + 1, i + 2); }
+                  for (const nm of ["position", "normal", "uv"]) { const at = bg.attributes[nm], sz = at.itemSize, arr = new Float32Array(keep.length * sz); keep.forEach((v, k) => { for (let c = 0; c < sz; c++) arr[k * sz + c] = at.array[v * sz + c]; }); bg.setAttribute(nm, new T.BufferAttribute(arr, sz)); } }
+                { /* close the holes in the bottom: swap the holed bottom face for the same face without holes */
+                  const cap = new T.ExtrudeGeometry(barSolid, { depth: thick - 2 * bb, bevelEnabled: true, bevelThickness: bb, bevelSize: bb, bevelOffset: -bb, bevelSegments: 4, curveSegments: 8 }); cap.rotateX(-Math.PI / 2); cap.translate(0, yBot + bb, 0);
+                  const cg = cap.index ? cap.toNonIndexed() : cap, cp = cg.attributes.position, sp = bg.attributes.position, sn = bg.attributes.normal, su = bg.attributes.uv;
+                  const fn = (P, i) => { const a = new T.Vector3().fromBufferAttribute(P, i), b = new T.Vector3().fromBufferAttribute(P, i + 1), c = new T.Vector3().fromBufferAttribute(P, i + 2); return b.sub(a).cross(c.sub(a)).normalize().y; };
+                  const P = [], N = [], U = [];
+                  for (let i = 0; i < sp.count; i += 3) { if (fn(sp, i) < -0.9999) continue; for (let k = 0; k < 3; k++) { P.push(sp.getX(i + k), sp.getY(i + k), sp.getZ(i + k)); N.push(sn.getX(i + k), sn.getY(i + k), sn.getZ(i + k)); U.push(su.getX(i + k), su.getY(i + k)); } }
+                  /* the bottom is cut into thin strips across its length so it bends with the walls */
+                  const stepX = (2 * half) / 96;
+                  const clipX = (poly, x, keepAbove) => { const out = []; for (let a = 0; a < poly.length; a++) { const p = poly[a], q = poly[(a + 1) % poly.length], pin = keepAbove ? p[0] >= x : p[0] <= x, qin = keepAbove ? q[0] >= x : q[0] <= x; if (pin) out.push(p); if (pin !== qin) { const t = (x - p[0]) / (q[0] - p[0]); out.push([x, p[1], p[2] + t * (q[2] - p[2])]); } } return out; };
+                  for (let i = 0; i < cp.count; i += 3) { if (fn(cp, i) >= -0.9999) continue;
+                    const tri = [0, 1, 2].map((k) => [cp.getX(i + k), cp.getY(i + k), cp.getZ(i + k)]);
+                    const xmin = Math.min(tri[0][0], tri[1][0], tri[2][0]), xmax = Math.max(tri[0][0], tri[1][0], tri[2][0]);
+                    for (let s = Math.floor((xmin + half) / stepX); s * stepX - half < xmax; s++) {
+                      let poly = clipX(tri, s * stepX - half, true); poly = clipX(poly, (s + 1) * stepX - half, false); if (poly.length < 3) continue;
+                      for (let j = 1; j + 1 < poly.length; j++) { const t3 = [poly[0], poly[j], poly[j + 1]];
+                        for (const v of t3) { P.push(v[0], v[1], v[2]); N.push(0, -1, 0); U.push(0, 0); }
+                        /* the bottom's top face: same face turned to face up, same texture */
+                        for (const v of [t3[0], t3[2], t3[1]]) { P.push(v[0], v[1], v[2]); N.push(0, 1, 0); U.push(0, 0); } } } }
+                  cap.dispose(); if (cg !== cap) cg.dispose();
+                  bg.setAttribute("position", new T.Float32BufferAttribute(P, 3)); bg.setAttribute("normal", new T.Float32BufferAttribute(N, 3)); bg.setAttribute("uv", new T.Float32BufferAttribute(U, 2)); }
+                { /* the flat top is also cut into thin strips across its length, so it bends with the rest (no seams) */
+                  const sp = bg.attributes.position, sn = bg.attributes.normal, su = bg.attributes.uv, yTopB = yBot + thick, stepX = (2 * half) / 96, P = [], N = [], U = [];
+                  const clipX = (poly, x, keepAbove) => { const out = []; for (let a = 0; a < poly.length; a++) { const p = poly[a], q = poly[(a + 1) % poly.length], pin = keepAbove ? p[0] >= x : p[0] <= x, qin = keepAbove ? q[0] >= x : q[0] <= x; if (pin) out.push(p); if (pin !== qin) { const t = (x - p[0]) / (q[0] - p[0]); out.push([x, p[1], p[2] + t * (q[2] - p[2])]); } } return out; };
+                  for (let i = 0; i < sp.count; i += 3) {
+                    const isTop = [0, 1, 2].every((k) => Math.abs(sp.getY(i + k) - yTopB) < 1e-6);
+                    if (!isTop) { for (let k = 0; k < 3; k++) { P.push(sp.getX(i + k), sp.getY(i + k), sp.getZ(i + k)); N.push(sn.getX(i + k), sn.getY(i + k), sn.getZ(i + k)); U.push(su.getX(i + k), su.getY(i + k)); } continue; }
+                    const tri = [0, 1, 2].map((k) => [sp.getX(i + k), sp.getY(i + k), sp.getZ(i + k)]);
+                    const xmin = Math.min(tri[0][0], tri[1][0], tri[2][0]), xmax = Math.max(tri[0][0], tri[1][0], tri[2][0]);
+                    for (let s = Math.floor((xmin + half) / stepX); s * stepX - half < xmax; s++) {
+                      let poly = clipX(tri, s * stepX - half, true); poly = clipX(poly, (s + 1) * stepX - half, false); if (poly.length < 3) continue;
+                      for (let j = 1; j + 1 < poly.length; j++) for (const v of [poly[0], poly[j], poly[j + 1]]) { P.push(v[0], v[1], v[2]); N.push(0, 1, 0); U.push(v[0], v[1] + v[2]); } } }
+                  bg.setAttribute("position", new T.Float32BufferAttribute(P, 3)); bg.setAttribute("normal", new T.Float32BufferAttribute(N, 3)); bg.setAttribute("uv", new T.Float32BufferAttribute(U, 2)); }
+                { const bm = new T.Mesh(bg, plateM); bm.castShadow = true; root.add(bm); }
+            }
+            // End straps: one solid brushed-steel block with rounded edges at each end of the bar,
+            // over the rail. It stands a little above the bar's top and goes down to the lanes.
+            {
+                const bw = 3.2 * K, up = 0.6 * K, t = 0.35 * K, r = 0.5 * K;
+                const drop = RAIL_H, hgt = yBot + thick + up + drop, dep = depth + 2 * t;   // reaches a rail's height below the lanes
+                const rr2 = (w, h, rad) => { const s2 = new T.Shape(), x = -w / 2, y = -h / 2; s2.moveTo(x + rad, y); s2.lineTo(x + w - rad, y); s2.quadraticCurveTo(x + w, y, x + w, y + rad); s2.lineTo(x + w, y + h - rad); s2.quadraticCurveTo(x + w, y + h, x + w - rad, y + h); s2.lineTo(x + rad, y + h); s2.quadraticCurveTo(x, y + h, x, y + h - rad); s2.lineTo(x, y + rad); s2.quadraticCurveTo(x, y, x + rad, y); return s2; };
+                const be = 0.25 * K;
+                const sg = new T.ExtrudeGeometry(rr2(dep, hgt, r), { depth: bw - 2 * be, bevelEnabled: true, bevelThickness: be, bevelSize: be, bevelOffset: -be, bevelSegments: 12, curveSegments: 24 });
+                sg.translate(0, 0, -bw / 2 + be); sg.rotateY(Math.PI / 2); _refOwn.push(sg);
+                // High-resolution brushed aluminium: 2048 fine streaks, each a different brightness, running front to back along the strap.
+                const bcv = (window.__flBrush_bcv = window.__flBrush_bcv || (() => { const bcv = document.createElement('canvas'); bcv.width = 16384; bcv.height = 8; const bcx = bcv.getContext('2d'); { let v = 0; for (let x = 0; x < 16384; x++) { v = v * 0.55 + (Math.random() - 0.5) * 40; const g = Math.max(0, Math.min(255, Math.round(178 + v + (Math.random() - 0.5) * 26))); bcx.fillStyle = 'rgb(' + g + ',' + g + ',' + (g + 3) + ')'; bcx.fillRect(x, 0, 1, 8); } } return bcv; })());   // made once, reused every song
+                const brT = new T.CanvasTexture(bcv); brT.colorSpace = T.SRGBColorSpace; brT.wrapS = brT.wrapT = T.RepeatWrapping; brT.anisotropy = 16; brT.repeat.set(3.5 / hgt, 1); _refOwn.push(brT);
+                const strapM = own(new T.MeshStandardMaterial({ map: brT, bumpMap: brT, bumpScale: 0.6, color: 0x7a7e84, metalness: 0.5, roughness: 0.5, envMapIntensity: 1.0 }));   // matte brushed aluminium
+                for (const sd of [-1, 1]) {
+                    const xb = sd * (floorW / 2 + RAIL_W + 0.8 * K + bw / 2);   // just outside the lane edge (rail)
+                    const m = new T.Mesh(sg, strapM); m.receiveShadow = true; m.position.set(xb, hgt / 2 - drop, zc(xb)); m.rotation.y = Math.atan(2 * bow * xb / (half * half)); root.add(m);
+                    // Two real orange lights inside the orange bar, centred in its height and depth, each in line with the
+                    // outer edge of the last gem on its side. They light the straps; rails and the black bar cast real shadows.
+                    {
+                        const gx = Math.max(...gemSpots.map((g) => Math.abs(g.x))) + gW / 2;
+                        const ol = new T.PointLight(KICK_COLOR, 0.8, 30 * K, 1.6); ol.castShadow = true;
+                        ol.shadow.mapSize.set(1024, 1024); ol.shadow.bias = -0.002; ol.shadow.radius = 3; ol.shadow.camera.near = 0.3 * K; ol.shadow.camera.far = 40 * K;
+                        ol.position.set(sd * gx, yBot - 0.05 * K,   /* right under the black block, inside the orange bar */ zc(sd * gx) + depth / 2 - 1.22 * K); root.add(ol);   // measured centre of the orange bar (height 0.03 to 3.95, depth 1.85 to 4.11)
+                    }
+                }
+            }
+            // Orange energy: a soft cushion hanging from under the plate down to the board,
+            // only as wide as the space between the rails and stepped in from the plate's front.
+            const et = _energyTex(); et.repeat.set(3, 1);
+            const wIn = floorW / 2 - 0.15 * K + (RAIL_W + 0.95 * K) * 0.75,   /* reaches three quarters of the way from the lane edge to the straps */ step = 0.35 * K, rB = 2.0 * K, yTop = yBot + 0.2 * K;
+            const zE = (x) => zc(x) + depth / 2 - step;
+            const prof = [], M0 = 16, Mu = 8, yU = yBot - 0.02 * K, back = depth / 2 - step;   // profile: under the plate from its middle to the front, straight front face, then a rounded bottom curling under
+            for (let j = 0; j < Mu; j++) prof.push([yU, -back * (1 - j / Mu)]);   // runs along the plate's underside, from the middle forward
+            for (let j = 0; j <= M0; j++) {
+                const M = M0;
+                const t = j / M, straight = 0.55;
+                if (t <= straight) prof.push([yU - (yU - rB) * (t / straight), 0]);
+                else { const a = (t - straight) / (1 - straight) * Math.PI / 2; prof.push([rB - Math.sin(a) * (rB - 0.03 * K), -(1 - Math.cos(a)) * rB]); }
+            }
+            const M = prof.length - 1;
+            const cushion = (out, m) => {
+                // The ends curve round towards the back (a quarter circle), so the energy wraps round to the sides.
+                const NC = 2 * N, rC = Math.max(3.0 * K, back + 0.3 * K), Ls = wIn - rC, Lp = 2 * Ls + Math.PI * rC;
+                const gg = new T.PlaneGeometry(1, 1, NC, M), p = gg.attributes.position, uv = gg.attributes.uv;
+                for (let i = 0; i < p.count; i++) {
+                    const ix = i % (NC + 1), jy = Math.floor(i / (NC + 1)), pr = prof[jy];
+                    const s = -Lp / 2 + Lp * ix / NC, sa = Math.abs(s), sg = Math.sign(s) || 1;
+                    const d = pr[1] + out;   // how far in front of the curtain line this point sits (negative = further back)
+                    if (sa <= Ls) p.setXYZ(i, s, pr[0], zE(s) + d);
+                    else { const ph = (sa - Ls) / rC, cx = sg * Ls, cz = zE(cx) - rC; p.setXYZ(i, cx + (rC + d) * sg * Math.sin(ph), pr[0], cz + (rC + d) * Math.cos(ph)); }
+                    uv.setXY(i, ix / NC, 1 - jy / M);
+                }
+                gg.computeVertexNormals(); m.side = T.DoubleSide;   /* the part under the plate faces up, so show both sides */ const mesh = new T.Mesh(gg, m); root.add(mesh); return mesh;
+            };
+            const vc = document.createElement('canvas'); vc.width = 4; vc.height = 64;
+            const vx = vc.getContext('2d'), vg = vx.createLinearGradient(0, 0, 0, 64);
+            vg.addColorStop(0, '#ff7a40'); vg.addColorStop(0.1, '#ff4600'); vg.addColorStop(0.5, '#7a1c00'); vg.addColorStop(0.86, '#d83c00'); vg.addColorStop(0.95, '#ff6a30'); vg.addColorStop(1, '#ff4600');   // same orange as the kick notes (0xff4600) middle: you look into it   // bright glowing rims top and bottom, deep orange body   // white-hot core like a charged beam
+            vx.fillStyle = vg; vx.fillRect(0, 0, 4, 64);
+            const vT = new T.CanvasTexture(vc); vT.colorSpace = T.SRGBColorSpace; _refOwn.push(vT);
+            // Rounded left/right ends: a soft-edged rounded mask shared by every layer.
+            const mc = document.createElement('canvas'); mc.width = 512; mc.height = 64;
+            { const m = mc.getContext('2d'); m.filter = 'blur(4px)'; m.fillStyle = '#fff';
+              m.beginPath(); m.ellipse(56, 32, 50, 29, 0, 0, Math.PI * 2); m.ellipse(456, 32, 50, 29, 0, 0, Math.PI * 2); m.fill();
+              m.fillRect(56, 3, 400, 58); m.filter = 'none'; m.fillRect(0, 0, 512, 64); }   // ends square: flat against the chrome rails, no rounded caps
+            const maskT = new T.CanvasTexture(mc); _refOwn.push(maskT);
+            // A see-through lava force field: a faint glowing body plus three layers of
+            // moving energy at different depths, so the deeper ones show through.
+            const body = cushion(0, own(new T.MeshBasicMaterial({ map: vT, alphaMap: maskT, transparent: true, opacity: 1, depthWrite: false, toneMapped: false })));
+            body.renderOrder = 2;
+            const layers = [];
+            [[-0.9, 2.1, 0.03, 0.75], [-0.45, 3.3, -0.05, 0.55], [0.12, 4.6, 0.09, 0.3]].forEach((L, i) => {
+                // Deepest layer: soft orange energy. The two front layers: crackling electric arcs,
+                // each flicking between three drawings so they jump like live current.
+                const ES = _energyStyle(), arcs = (i || ES !== 1) ? (ES === 2 ? [_plasmaTex(i)] : ES === 3 ? [_arcTex(), _arcTex(), _arcTex()] : ES === 4 ? [_hexTex()] : ES === 5 ? [_streakTex()] : ES === 6 ? [_surgeTex(i + 1)] : [_fluidTex(i)]) : null;
+                const t = arcs ? arcs[0] : et; (arcs || [t]).forEach((a) => a.repeat.set(i ? 1.0 + 0.5 * i : L[1], 1));
+                const m = own(new T.MeshBasicMaterial({ map: t, alphaMap: maskT, color: KICK_COLOR, transparent: true, opacity: L[3], blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
+                cushion(L[0] * K, m).renderOrder = 3 + i;
+                layers.push({ t, m, sp: ES === 5 ? L[2] * 8 + 0.4 : ES === 2 ? L[2] * 4 : L[2], o: L[3], arcs });
+            });
+            // Orange light spilling onto the board in front of the edge.
+            const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64;
+            const cx = cv.getContext('2d'), gr = cx.createLinearGradient(0, 0, 0, 64);
+            gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 4, 64);
+            const spT = new T.CanvasTexture(cv); _refOwn.push(spT);
+            const spM = new T.MeshBasicMaterial({ map: spT, color: KICK_COLOR, transparent: true, opacity: 0.7, blending: T.AdditiveBlending, depthWrite: false });
+            const sg = new T.PlaneGeometry(1, 1, N, 1), sp = sg.attributes.position;
+            for (let i = 0; i < sp.count; i++) { const x = sp.getX(i) * 2 * half, far = sp.getY(i) > 0; const xx = Math.max(-wIn, Math.min(wIn, x)); sp.setXYZ(i, xx, 0.05 * K, zE(xx) + (far ? -rB : 7 * K)); }
+            const spill = new T.Mesh(sg, spM); spill.renderOrder = 4; root.add(spill); spill.visible = false;   // lane glow switched off for now (Shawn, 17 Dec)
+            // Real orange light from the energy onto the lanes (replaces the painted glow).
+            // The board is unlit on purpose (it must stay black under the scene lights), so the
+            // energy's light is worked out per pixel here: three light points inside the energy,
+            // with distance falloff and the angle they strike the board at.
+            // A line of light along the energy's length (a tube light), curving with the bar.
+            const litM = new T.ShaderMaterial({
+                uniforms: { col: { value: new T.Color(KICK_COLOR) }, pw: { value: 1 }, rng: { value: 6 * K }, hw: { value: wIn }, ly: { value: yBot * 0.6 },
+                    lz: { value: depth / 2 - step - 0.3 * K }, bw: { value: bow }, hf: { value: half } },
+                vertexShader: 'varying vec3 wp; void main(){ vec4 w = modelMatrix * vec4(position,1.0); wp = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+                fragmentShader: 'uniform vec3 col; uniform float pw, rng, hw, ly, lz, bw, hf; varying vec3 wp; float cz(float x){ return lz - bw * (1.0 - (x / hf) * (x / hf)); }' +
+                    'void main(){ float s = 0.0; for (int i = 0; i < 12; i++) { float x = -hw + 2.0 * hw * (float(i) + 0.5) / 12.0;' +
+                    ' vec3 d = vec3(x, ly, cz(x)) - wp; float r = length(d); float ndl = max(0.0, d.y / r);' +
+                    ' s += ndl / (1.0 + (r * r) / (rng * rng)); } s /= 2.4; s *= smoothstep(rng * 6.0, rng, abs(wp.z - cz(wp.x))) * smoothstep(0.0, 0.3 * rng, hw + 0.15 * rng - abs(wp.x));' +
+                    ' gl_FragColor = vec4(col * s * pw, 1.0); }',
+                transparent: true, blending: T.AdditiveBlending, depthWrite: false });
+            _refOwn.push(litM);
+            const lg = new T.PlaneGeometry(floorW, 50 * K, 1, 1); lg.rotateX(-Math.PI / 2); _refOwn.push(lg);
+            const lit = new T.Mesh(lg, litM); lit.position.set(0, 0.03 * K, zE(0) + 15 * K); lit.renderOrder = 3; root.add(lit);
+            _kickGlow = [spill]; _kickLights = [];
+            _strikeKickMat = null;
+            _refFx = () => {
+                // Line each gem up with its lane as the player sees it: the gem sits higher than
+                // the board, so move it sideways until it covers the lane centre on screen.
+                const now = performance.now() / 1000;
+                const U = _energyStyle() === 6, sg = U ? _surge(now, 0) : 1;
+                litM.uniforms.pw.value = U ? 0.25 + 0.95 * sg : 0.9 + 0.1 * Math.sin(now * 1.3);   // lane light surges with the energy
+                if (U) body.material.color.setScalar(0.35 + 0.75 * sg);
+                layers.forEach((l, i) => { if (U) { l.t.offset.x = (now * (0.03 + 0.05 * i) * (i & 1 ? -1 : 1)) % 1; l.m.opacity = Math.max(0, _surge(now, i + 1)) * (0.5 + 0.25 * i); return; } if (l.arcs && l.arcs.length > 1) { const k = Math.floor(now * (14 + 5 * i) + i * 7) % 3; if (l.m.map !== l.arcs[k]) { l.m.map = l.arcs[k]; l.t = l.arcs[k]; } } l.t.offset.x = (now * l.sp) % 1; l.t.offset.y = 0.08 * Math.sin(now * (0.5 + 0.3 * i)); if (l.arcs) l.t.repeat.x = (1.0 + 0.5 * i) * (1 + 0.06 * Math.sin(now * 0.7 + i)); l.m.opacity = l.o * (0.9 + 0.1 * Math.sin(now * (1.2 + 0.7 * i))); }); };
+            _refHalf = 1; _refY = 0;
+            _strikeFlash = new Float32Array(LANE_COUNT + 1);
+            scene.add(_strikeGroup);
+            return true;
+        }
+        function _buildRefStrike(floorW, padFit) {
+            if (_buildRefWorld(floorW)) return;
+            const inner = floorW / 2 + (_boardStyle() === 'wood' ? RAIL_W : 0);
+            const own = (m) => { _refOwn.push(m); return m; };
+            const keep = (g) => { g.userData.transient = true; return g; };
+            _strikeGroup = new T.Group();
+            _strikeSegMats = [];
+            // Everything is drawn in the reference picture's own pixels (1685 x 576) on a
+            // panel facing the camera; _refFrame places and sizes the panel.
+            const root = new T.Group(); _strikeGroup.add(root);
+            _refRoot = root; _refInner = inner;
+            const X = (u) => u - 768, Y = (v) => 350 - v;
+            const arch = (u) => 1 - Math.pow((u - 771) / 385, 2);
+            const topV = (u) => 284 - 6 * Math.max(0, arch(u));
+            const botV = (u) => 336 - 6 * Math.max(0, arch(u));
+            const extrude = (shape, z0, depth, bev) => {
+                const g = new T.ExtrudeGeometry(shape, { depth: depth - 2 * bev, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: 3, curveSegments: 20 });
+                g.translate(0, 0, z0 + bev); return keep(g);
+            };
+            const poly = (pts) => { const s = new T.Shape(); pts.forEach((p, i) => i ? s.lineTo(X(p[0]), Y(p[1])) : s.moveTo(X(p[0]), Y(p[1]))); s.closePath(); return s; };
+            const add = (g, m, parent) => { const mesh = new T.Mesh(g, m); (parent || root).add(mesh); return mesh; };
+            const brushed = (base, spread) => { const t = _brushedTex(base, spread); t.rotation = Math.PI / 2; t.repeat.set(1 / 90, 1 / 90); return t; };
+            const dark = own(new T.MeshStandardMaterial({ map: brushed(105, 80), color: 0x6c7078, metalness: 0.55, roughness: 0.62, envMapIntensity: 0.55 }));
+            const silver = own(new T.MeshStandardMaterial({ map: brushed(200, 50), color: 0xc4c6ca, metalness: 0.65, roughness: 0.46, envMapIntensity: 0.8 }));
+
+            // Arched bar.
+            const pts = [];
+            for (let i = 0; i <= 40; i++) { const u = 385 + i * 772 / 40; pts.push([u, topV(u)]); }
+            for (let i = 40; i >= 0; i--) { const u = 385 + i * 772 / 40; pts.push([u, botV(u)]); }
+            add(extrude(poly(pts), -30, 40, 6), dark);
+            _hitBarMat = dark; _gHitBar = null; _hitBarMesh = null;
+
+            // Four glossy pads, flush in the deck.
+            [[470, 596], [627, 752], [786, 912], [940, 1066]].forEach((r, i) => {
+                const w = r[1] - r[0], cu = (r[0] + r[1]) / 2, h = 36, rad = 3;
+                const s = new T.Shape(), x = -w / 2, y = -h / 2;
+                s.moveTo(x + rad, y); s.lineTo(x + w - rad, y); s.quadraticCurveTo(x + w, y, x + w, y + rad);
+                s.lineTo(x + w, y + h - rad); s.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+                s.lineTo(x + rad, y + h); s.quadraticCurveTo(x, y + h, x, y + h - rad);
+                s.lineTo(x, y + rad); s.quadraticCurveTo(x, y, x + rad, y);
+                const c = activePalette[LANES[i].paletteIdx];
+                const face = own(new T.MeshStandardMaterial({ color: new T.Color(c).multiplyScalar(0.5), emissive: c, emissiveIntensity: 0.2, roughness: 0.25 }));
+                const m = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.42, metalness: 0.05, envMapIntensity: 0.6 });
+                const pad = add(extrude(s, 0, 8, 1.5), [m, face]);
+                const slope = Math.atan2(topV(cu - 40) - topV(cu + 40), 80);
+                pad.position.set(X(cu), Y((topV(cu) + botV(cu)) / 2 - 5), 8); pad.rotation.z = slope;
+                const shine = new T.Mesh(keep(new T.PlaneGeometry(w - 22, 3)), own(new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, blending: T.AdditiveBlending, depthWrite: false })));
+                shine.position.set(0, h / 2 - 5, 12.6); pad.add(shine);
+                _strikeSegMats.push(m);
+            });
+
+            // End caps, modelled on the left one of the reference and mirrored for the right:
+            // a deep matte-black rounded block, a brushed silver strap with two screws over the
+            // bar's end, and a knurled thumb wheel underneath.
+            const matte = own(new T.MeshStandardMaterial({ map: brushed(70, 30), color: 0x3a3d42, metalness: 0.35, roughness: 0.7, envMapIntensity: 0.45 }));
+            const rimM = own(new T.MeshBasicMaterial({ color: 0x8a93a0, transparent: true, opacity: 0.45, toneMapped: false }));
+            const chrome = own(new T.MeshStandardMaterial({ color: 0xf2f4f8, metalness: 1.0, roughness: 0.22, envMapIntensity: 1.6 }));
+            const kc = document.createElement('canvas'); kc.width = kc.height = 32;
+            { const k = kc.getContext('2d'); k.fillStyle = '#9a9ea4'; k.fillRect(0, 0, 32, 32); k.strokeStyle = '#5a5d62'; k.lineWidth = 2;
+              for (const d of [-32, 0, 32]) { k.beginPath(); k.moveTo(d, 0); k.lineTo(d + 32, 32); k.moveTo(d + 32, 0); k.lineTo(d, 32); k.stroke(); } }
+            const knT = new T.CanvasTexture(kc); knT.colorSpace = T.SRGBColorSpace; knT.wrapS = knT.wrapT = T.RepeatWrapping; knT.repeat.set(26, 1.5); _refOwn.push(knT);
+            const knM = own(new T.MeshStandardMaterial({ map: knT, color: 0xd8dade, metalness: 0.85, roughness: 0.4, envMapIntensity: 1.2 }));
+            const slotM = own(new T.MeshStandardMaterial({ color: 0x55585d, metalness: 0.8, roughness: 0.4 }));
+            const blackM = own(new T.MeshStandardMaterial({ color: 0x1c1d20, metalness: 0.4, roughness: 0.6 }));
+            const capG = (() => {
+                const rr = (x0, y0, x1, y1, r) => { const s = new T.Shape(); s.moveTo(x0 + r, y0); s.lineTo(x1, y0); s.lineTo(x1, y1); s.lineTo(x0 + r, y1); s.quadraticCurveTo(x0, y1, x0, y1 - r); s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0); return s; };
+                const g = new T.Group();
+                // Block: u 301..400, v 290..404, rounded outer end.
+                add(extrude(rr(X(282), Y(404), X(400), Y(290), 50), -42, 58, 10), matte, g);
+                const rp = []; for (let i = 0; i <= 20; i++) { const t = Math.PI / 2 + Math.PI * i / 20; rp.push(new T.Vector3(X(334) + Math.cos(t) * 49, Y(347) + Math.sin(t) * 54, 16.5)); }
+                add(keep(new T.TubeGeometry(new T.CatmullRomCurve3(rp), 30, 1.1, 6, false)), rimM, g);
+                // Silver strap: over the top of the bar and down the front of the block.
+                add(extrude(poly([[340, 279], [388, 279], [388, 406], [340, 406]]), 14, 8, 2.5), silver, g);
+                add(extrude(poly([[340, 279], [388, 279], [388, 292], [340, 292]]), -34, 50, 2.5), silver, g);
+                // Two cross-head screws.
+                const scrG = keep(new T.CylinderGeometry(6, 6.5, 2.5, 20)); scrG.rotateX(Math.PI / 2);
+                const slotG = keep(new T.BoxGeometry(8, 1.1, 0.8));
+                for (const q of [[364, 288], [364, 322]]) {
+                    const sc = add(scrG, chrome, g); sc.position.set(X(q[0]), Y(q[1]), 23.5);
+                    for (const r of [Math.PI / 4, -Math.PI / 4]) { const sl = add(slotG, slotM, sc); sl.position.z = 1.4; sl.rotation.z = r; }
+                }
+                // Knurled thumb wheel under the block, axle left to right, with its dark mount.
+                // Flat knurled wheel hanging under the block on a short post.
+                const post = add(keep(new T.CylinderGeometry(5, 5, 34, 16)), chrome, g); post.position.set(X(352), Y(420), 2);
+                const whG = keep(new T.CylinderGeometry(19, 19, 13, 48, 1, false));
+                const wh = add(whG, [knM, silver, silver], g); wh.position.set(X(352), Y(444), 2);
+                const nut = add(keep(new T.CylinderGeometry(7, 7, 4, 6)), chrome, g); nut.position.set(X(352), Y(435.5), 2);
+                return g;
+            })();
+            root.add(capG);
+            const capR = capG.clone(); capR.scale.x = -1; capR.position.x = 2 * X(771); root.add(capR);
+
+            // Number buttons: a raised disc with a silver rim set into BOTH ends.
+            const bc = document.createElement('canvas'); bc.width = bc.height = 128;
+            const tex = new T.CanvasTexture(bc); tex.colorSpace = T.SRGBColorSpace;
+            const faceM = own(new T.MeshBasicMaterial({ map: tex, toneMapped: false }));
+            const discG = keep(new T.CylinderGeometry(31, 33, 30, 40)); discG.rotateX(Math.PI / 2);
+            const rimG = keep(new T.TorusGeometry(29.5, 2.6, 12, 48)), faceG = keep(new T.CircleGeometry(28.5, 40));
+            // The ring sits on the right end only.
+            add(discG, silver).position.set(X(1171), Y(366), 22);
+            add(rimG, silver).position.set(X(1171), Y(366), 37);
+            const face = add(faceG, faceM); face.position.set(X(1171), Y(366), 38);
+            for (const o of root.children.slice(-3)) o.scale.set(1.18, 1.18, 1);
+            // Soft coloured light around each pad.
+            const hc2 = document.createElement('canvas'); hc2.width = hc2.height = 64;
+            const h2 = hc2.getContext('2d'), rg = h2.createRadialGradient(32, 32, 6, 32, 32, 32);
+            rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+            h2.fillStyle = rg; h2.fillRect(0, 0, 64, 64);
+            const haloT = new T.CanvasTexture(hc2); _refOwn.push(haloT);
+            const haloG = keep(new T.PlaneGeometry(190, 78));
+            _strikeSegMats.forEach((m, i) => {
+                const pad = root.children.find((o) => Array.isArray(o.material) && o.material[0] === m);
+                if (!pad) return;
+                const h = new T.Mesh(haloG, own(new T.MeshBasicMaterial({ map: haloT, color: activePalette[LANES[i].paletteIdx], transparent: true, opacity: 0.38, blending: T.AdditiveBlending, depthWrite: false })));
+                h.position.set(0, 0, 14); h.renderOrder = 6; pad.add(h);
+            });
+            const lights = [], ledG = new T.SphereGeometry(0.1, 4, 3);
+            for (let i = 0; i < 10; i++) lights.push({ m: new T.MeshStandardMaterial(), lvl: 0, flash: 0 });
+            _multHud = { cv: bc, tex, face, lights, ledG, lastMult: 0, lastFilled: -1, flash: 0, drawn: '', ref: true };
+
+            // Orange energy under the front edge, plus its light on the lanes.
+            _strikeKickMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.5, roughness: 0.4 });
+            const ribbon = (uA, uB, vTop, vBot, z) => {
+                const g = new T.PlaneGeometry(1, 1, 48, 1), p = g.attributes.position;
+                for (let i = 0; i < p.count; i++) { const u = uA + (p.getX(i) + 0.5) * (uB - uA); p.setXYZ(i, X(u), Y(p.getY(i) > 0 ? vTop(u) : vBot(u)), z); }
+                return keep(g);
+            };
+            add(ribbon(418, 1122, (u) => botV(u) - 2, (u) => botV(u) + 4, -4), _strikeKickMat);
+            const hc = document.createElement('canvas'); hc.width = 4; hc.height = 64;
+            const hx = hc.getContext('2d'), hg = hx.createLinearGradient(0, 0, 0, 64);
+            hg.addColorStop(0, '#ffb040'); hg.addColorStop(0.15, '#ff6a00'); hg.addColorStop(0.5, 'rgba(200,50,0,0.55)'); hg.addColorStop(1, 'rgba(180,30,0,0)');
+            hx.fillStyle = hg; hx.fillRect(0, 0, 4, 64);
+            const ht = new T.CanvasTexture(hc); ht.colorSpace = T.SRGBColorSpace;
+            add(ribbon(412, 1128, (u) => botV(u) - 1, (u) => botV(u) + 40, -14), own(new T.MeshBasicMaterial({ map: ht, transparent: true, depthWrite: false, toneMapped: false }))).renderOrder = 4;
+            const flow = [];
+            [[1.6, 0.16, -12, 30], [2.7, -0.27, -8, 18]].forEach((l) => {
+                const t = _energyTex(); t.repeat.set(l[0], 1);
+                const m = own(new T.MeshBasicMaterial({ map: t, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
+                add(ribbon(416, 1124, (u) => botV(u) + 2, (u) => botV(u) * 0.35 + 350 * 0.65 + l[3], l[2]), m).renderOrder = 5;
+                flow.push({ t, m, speed: l[1] });
+            });
+            const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+            const cx = cv.getContext('2d'), img = cx.createImageData(256, 64);
+            for (let y = 0; y < 64; y++) for (let x = 0; x < 256; x++) {
+                const a = x / 255 * 2 - 1, v = y / 63, i = (y * 256 + x) * 4;
+                img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+                img.data[i + 3] = 255 * (0.5 + 0.5 * Math.cos(a * Math.PI * 0.5)) * Math.min(1, (1 - Math.abs(a)) * 6) * Math.pow(1 - v, 1.6);
+            }
+            cx.putImageData(img, 0, 0);
+            const gm = new T.MeshBasicMaterial({ map: new T.CanvasTexture(cv), color: 0xff7a1a, transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, depthTest: false });
+            const spill = add(ribbon(410, 1130, () => 362, () => 462, -20), gm); spill.renderOrder = 4;
+            _kickGlow = [spill]; _kickLights = [];
+            _refFx = () => {
+                const now = performance.now() / 1000, kf = _strikeFlash ? _strikeFlash[LANE_COUNT] : 0;
+                for (let i = 0; i < flow.length; i++) {
+                    const f = flow[i];
+                    f.t.offset.x = (now * f.speed) % 1;
+                    f.m.opacity = Math.min(1, 0.72 + 0.13 * Math.sin(now * (5 + 3 * i)) + 0.05 * Math.sin(now * 17) + kf);
+                }
+            };
+            _refHalf = 1; _refY = 0;
+            _strikeFlash = new Float32Array(LANE_COUNT + 1);
+            scene.add(_strikeGroup);
         }
         function _strikeUpdate(dt) {
             if (!_strikeGroup || !_strikeFlash) return;
             for (let i = 0; i < _strikeSegMats.length; i++) {
                 const m = _strikeSegMats[i];
                 const hex = activePalette[LANES[i].paletteIdx];
-                m.color.setHex(hex); m.emissive.setHex(hex);
+                m.color.setHex(hex); m.emissive.setHex(hex); if (_refWorld) { m.color.multiplyScalar(0.45); m.emissive.multiplyScalar(0.6); }
                 _strikeFlash[i] = Math.max(0, _strikeFlash[i] - dt * 5);
-                m.emissiveIntensity = (0.95 + 2.2 * _strikeFlash[i]) * _lumK(m.emissive);   // dim at rest, flares on a hit
+                m.emissiveIntensity = ((_refWorld ? 0.3 : _multHud && _multHud.ref ? 0.5 : 0.95) + 2.2 * _strikeFlash[i]) * _lumK(m.emissive);   // dim at rest, flares on a hit
             }
             if (_strikeKickMat) {
                 const kh = _kickColor();
@@ -15693,6 +16513,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 for (const l of _kickLights) { l.visible = !_perfOn; if (_perfOn) continue; l.color.setHex(kh); l.intensity = (0.6 + 1.8 * kf) * 9 * K * K; }
             }
             if (_multHud) _multUpdate(dt);
+            if (_spHud) _spBarUpdate(dt);
+            if (_refFx && (_refWorld || (_multHud && _multHud.ref))) _refFx();
             // Kick pedal thump: the whole strike bar dips and springs back.
             _kickThump = Math.max(0, _kickThump - dt * 7);
             const dip = -0.45 * K * Math.sin(Math.min(1, _kickThump) * Math.PI * 0.5) * _kickThump;
@@ -15789,7 +16611,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             }
             for (let gi = 0; gi < _padGlow.length; gi++) {
                 const sp = _padGlow[gi], lc = gi === LANE_COUNT ? null : LANES[gi];
-                sp.material.opacity = gi === LANE_COUNT ? 0.04 : 0.08;   // steady idle glow
+                sp.material.opacity = _refWorld ? 0 : (gi === LANE_COUNT ? 0.04 : 0.08);   // steady idle glow (off in the reference look: it was a painted haze over the bar)
                 sp.visible = true;
                 sp.material.color.setHex(lc ? activePalette[lc.paletteIdx] : _kickColor());
             }
@@ -15830,8 +16652,10 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (_strikeGroup) {
                 try { _strikeGroup.traverse((c) => { if (c.geometry) c.geometry.dispose(); }); _strikeSegMats.forEach(m => m.dispose()); if (_strikeKickMat) _strikeKickMat.dispose(); if (_strikeChromeMat) _strikeChromeMat.dispose(); } catch (_) {}
                 if (_strikeGroup.parent) _strikeGroup.parent.remove(_strikeGroup);
+                if (_spHud) { try { _spHud.ledG.dispose(); _spHud.lights.forEach(l => l.m.dispose()); } catch (_) {} _spHud = null; }
                 if (_multHud) { try { _multHud.tex.dispose(); _multHud.face.material.dispose(); _multHud.ledG.dispose(); _multHud.lights.forEach(l => l.m.dispose()); } catch (_) {} _multHud = null; }
-                                _strikeGroup = null; _strikeSegMats = []; _strikeKickMat = null; _strikeFlash = null; _strikeChromeMat = null; _kickThump = 0; try { _kickGlow.forEach(g => { g.material.map && g.material.map.dispose(); g.material.dispose(); }); } catch (_) {} _kickGlow = []; _kickLights = [];
+                                _refOwn.forEach(o => { try { o.dispose(); } catch (_) {} }); _refOwn = []; _refFx = null; _refHalf = 0; _refRoot = null; _refWorld = false;
+                _strikeGroup = null; _strikeSegMats = []; _strikeKickMat = null; _strikeFlash = null; _strikeChromeMat = null; _kickThump = 0; try { _kickGlow.forEach(g => { g.material.map && g.material.map.dispose(); g.material.dispose(); }); } catch (_) {} _kickGlow = []; _kickLights = [];
             }
             if (_shMesh) {
                 try { _shMesh.geometry.dispose(); _shMesh.material.dispose(); _shMesh.dispose(); } catch (_) {}
@@ -15938,11 +16762,23 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             _bloomGen++;   // invalidate any in-flight addon load
         }
 
+        // Hit-timing log for the accuracy readout: signed error ms (+ late, - early), ok = counted.
+        const _tLog = [];
+        let _lastRej = '';
+        let _tDirty = true;
+        function _logTiming(err, ok) {
+            _tLog.push({ e: Math.round(err), ok: !!ok });
+            if (_tLog.length > 20) _tLog.shift();
+            _tDirty = true;
+        }
         function _resetScoring() {
+            _hitLogPush({ k: 'reset', lt: +(_latestTime || 0).toFixed(3), ho: _hitOffsetMs, av: Math.round(_drumAvMs()), vl: _visLag, hz: +(_hitZ / K).toFixed(2), b: window.__FL_BUILD });
+            _tLog.length = 0; _lastRej = ''; _tDirty = true;
             _hitKeys.clear();
             _missedKeys.clear();
             _hits = 0; _misses = 0;
             _streak = 0; _bestStreak = 0; _score = 0;
+            _spResetState();
             _laneFlashes.length = 0;
             _missSweepFloor = -Infinity;
         }
@@ -15967,6 +16803,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             }
             if (lane === undefined) {
                 _laneFlashes.push({ lane: -1, wall: performance.now(), kind: 'wrong' });
+                _lastRej = piece === undefined ? ('unmapped MIDI note ' + midiNote) : ('MIDI ' + midiNote + ' (' + piece + ') has no lane');
+                _tDirty = true;
                 return;
             }
 
@@ -15984,16 +16822,18 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             // not the last drawn frame (that was up to a frame stale, making
             // every hit read a little early). Host clock is re-locked to the
             // audio engine continuously, so it can't drift over a song.
-            let tNow = _latestTime;
+            let tNow = _latestTime, _hlLive = null;
             try {
                 const hw = window.highway;
                 if (hw && typeof hw.getTime === 'function') {
                     const live = hw.getTime() + _drumAvMs() / 1000;
+                    _hlLive = live;
                     if (Number.isFinite(live) && Math.abs(live - _latestTime) < 0.25) tNow = live;
                 }
             } catch (_) {}
             tNow -= (ageMs || 0) / 1000;
             const t = tNow - _hitOffsetMs / 1000;
+            const _hl = { m: midiNote, p: piece, l: lane, t: +t.toFixed(4), lt: +(_latestTime || 0).toFixed(4), lv: _hlLive === null ? null : +_hlLive.toFixed(4), age: Math.round(ageMs || 0), ho: _hitOffsetMs, av: Math.round(_drumAvMs()), vl: _visLag };
 
             let foundHit = false;
             let matchedDelta = 0;   // note.t - now of the matched note (timing verdict)
@@ -16008,6 +16848,10 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 foundHit = true;
                 matchedDelta = n.t - t;
                 _lastHitCym = !!n.cym;
+                _spOnHit(n);
+                _logTiming(-matchedDelta * 1000, true);
+                _lastRej = '';
+                _hl.k = 'hit'; _hl.n = +n.t.toFixed(4); _hl.e = Math.round(-matchedDelta * 1000); _hl.c = n.cym ? 1 : 0; _hitLogPush(_hl);
                 break;
             }
 
@@ -16022,6 +16866,32 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 _shatter(lane, _lastHitCym);
                 _scoreOnHit(lane);
             } else {
+                // Why: find the closest chart note on any lane within 250 ms and say what blocked it.
+                try {
+                    const hitCym = _isCymbalPiece(piece);
+                    let best = null, bd = 1e9;
+                    for (const n of _latestNotes) {
+                        if (n.t > t + 0.25) break;
+                        if (n.t < t - 0.25) continue;
+                        const d = Math.abs(n.t - t);
+                        const pri = (n.lane === lane ? 0 : 1);
+                        const sc = d + pri * 0.0005 * 0;   // closest first; lane checked below
+                        if (sc < bd) { bd = sc; best = n; }
+                    }
+                    let why;
+                    if (!best) why = 'no chart note within 250 ms';
+                    else {
+                        const err = (t - best.t) * 1000;   // + late, - early
+                        const eTxt = (err >= 0 ? '+' : '') + Math.round(err) + ' ms';
+                        if (best.lane !== lane) why = 'wrong lane: pad is lane ' + lane + ', note is lane ' + best.lane + ' (' + eTxt + ')';
+                        else if (!!best.cym !== hitCym) why = 'wrong type: note is ' + (best.cym ? 'cymbal' : 'tom') + ', pad ' + piece + ' is ' + (hitCym ? 'cymbal' : 'tom') + ' (' + eTxt + ')';
+                        else if (Math.abs(err) <= HIT_TOLERANCE_S * 1000) why = _hitKeys.has(_hitKey(best.t, best.lane, best.cym)) ? 'already hit (' + eTxt + ')' : 'rejected (' + eTxt + ')';
+                        else why = 'outside window: ' + eTxt + (err > 0 ? ' late' : ' early');
+                        if (best.lane === lane && !!best.cym === hitCym) _logTiming(err, false);
+                    }
+                    _lastRej = why; _tDirty = true;
+                    _hl.k = 'rej'; _hl.why = why; if (best) { _hl.n = +best.t.toFixed(4); _hl.nl = best.lane; _hl.c = best.cym ? 1 : 0; _hl.e = Math.round((t - best.t) * 1000); } _hitLogPush(_hl);
+                } catch (_) {}
                 const prevStreak = _streak;
                 _misses++;
                 _streak = 0;
@@ -16041,6 +16911,10 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             // clocks: the audio clock that judges hits (t) and the drawn
             // clock (tDraw), so it never goes red before reaching the line.
             const tMin = (typeof tDraw === 'number') ? Math.min(t, tDraw) : t;
+            {   // clock check for the saved hit log, once a second: judging clock vs drawn clock
+                const w = performance.now();
+                if (!(w - (_HL.ck || 0) < 1000)) { _HL.ck = w; let lv = null; try { const hw = window.highway; if (hw && typeof hw.getTime === 'function') lv = hw.getTime() + _drumAvMs() / 1000; } catch (_) {} _hitLogPush({ k: 'clk', t: +t.toFixed(4), td: typeof tDraw === 'number' ? +tDraw.toFixed(4) : null, lv: lv === null ? null : +lv.toFixed(4), ho: _hitOffsetMs, av: Math.round(_drumAvMs()), vl: _visLag }); }
+            }
             const cutoff = tMin - HIT_TOLERANCE_S - 0.02;
             for (const n of _latestNotes) {
                 if (n.t > cutoff) break;
@@ -16049,6 +16923,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 const key = _hitKey(n.t, n.lane, n.cym);
                 if (_hitKeys.has(key) || _missedKeys.has(key)) continue;
                 _missedKeys.add(key);
+                if (n.sp >= 0 && _spPhr[n.sp]) _spPhr[n.sp].failed = true;
+                _hitLogPush({ k: 'miss', n: +n.t.toFixed(4), l: n.lane, c: n.cym ? 1 : 0, t: +t.toFixed(4), td: typeof tDraw === 'number' ? +tDraw.toFixed(4) : null });
                 const prevStreak = _streak;
                 _misses++;
                 _streak = 0;
@@ -16363,6 +17239,184 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             }
             _bgState = null;
             bgGroup = null;   // its children were removed by teardown; group dies with the scene
+        }
+
+        /* -- lyrics banner overlay (same banner as the guitar view) -- */
+
+        function _drawLyricsDrum(lyrics, currentTime, ctx, W, H) {
+            if (!lyrics._lines) {
+                const lines = [];
+                let line = null, word = null;
+                const flushWord = () => { if (word && word.length) line.words.push(word); word = null; };
+                const flushLine = () => { flushWord(); if (line && line.words.length) lines.push(line); line = null; };
+                for (let i = 0; i < lyrics.length; i++) {
+                    const l = lyrics[i];
+                    const raw = l.w || '';
+                    const endsLine = raw.endsWith('+');
+                    const continuesWord = raw.endsWith('-');
+                    if (line && i > 0 && l.t - (lyrics[i - 1].t + lyrics[i - 1].d) > 4.0) flushLine();
+                    if (!line) line = { words: [], start: l.t, end: l.t + l.d };
+                    if (!word) word = [];
+                    word.push(l);
+                    line.end = Math.max(line.end, l.t + l.d);
+                    if (!continuesWord) flushWord();
+                    if (endsLine) flushLine();
+                }
+                flushLine();
+                lyrics._lines = lines;
+            }
+            const allLines = lyrics._lines;
+            if (!allLines.length) return 0;
+
+            let currentIdx = -1;
+            for (let i = 0; i < allLines.length; i++) {
+                if (allLines[i].start <= currentTime) currentIdx = i;
+                else break;
+            }
+            if (currentIdx === -1) {
+                if (allLines[0].start - currentTime > 2.0) return 0;
+                currentIdx = 0;
+            }
+            const currentLine = allLines[currentIdx];
+            const nextLine = allLines[currentIdx + 1] || null;
+            const gapToNext = nextLine ? (nextLine.start - currentLine.end) : Infinity;
+            if (currentTime > currentLine.end + 0.5 && gapToNext > 3.0) return 0;
+
+            const linesToShow = [currentLine];
+            if (nextLine && gapToNext <= 3.0) linesToShow.push(nextLine);
+
+            const fontSize = Math.max(18, H * 0.028) | 0;
+            const lineY = H * 0.04;
+            const sylText = s => { const t = s.w || ''; return (t.endsWith('+') || t.endsWith('-')) ? t.slice(0, -1) : t; };
+
+            ctx.font = `bold ${fontSize}px sans-serif`;
+            const spaceWidth = ctx.measureText(' ').width;
+            const maxWidth = W * 0.8;
+
+            const rows = [];
+            for (const authoredLine of linesToShow) {
+                let row = [], rowWidth = 0;
+                for (const wordSyls of authoredLine.words) {
+                    const parts = [];
+                    let wordWidth = 0;
+                    for (const s of wordSyls) {
+                        const text = sylText(s);
+                        const w = ctx.measureText(text).width;
+                        parts.push({ syl: s, text, width: w });
+                        wordWidth += w;
+                    }
+                    const advance = wordWidth + spaceWidth;
+                    if (row.length > 0 && rowWidth + advance > maxWidth) { rows.push(row); row = []; rowWidth = 0; }
+                    row.push({ parts, advance });
+                    rowWidth += advance;
+                }
+                if (row.length) rows.push(row);
+            }
+
+            const rowHeight = fontSize + 6;
+            const totalHeight = rows.length * rowHeight + 10;
+            let bgWidth = 0;
+            for (const row of rows) {
+                const rw = row.reduce((s, w) => s + w.advance, 0) - spaceWidth;
+                if (rw > bgWidth) bgWidth = rw;
+            }
+            bgWidth = Math.min(bgWidth + 30, W * 0.85);
+
+            ctx.fillStyle = 'rgba(0,0,0,0.7)';
+            ctx.beginPath();
+            const bx = W / 2 - bgWidth / 2, by = lineY - 4, br = 8;
+            ctx.moveTo(bx + br, by); ctx.lineTo(bx + bgWidth - br, by);
+            ctx.quadraticCurveTo(bx + bgWidth, by, bx + bgWidth, by + br);
+            ctx.lineTo(bx + bgWidth, by + totalHeight - br);
+            ctx.quadraticCurveTo(bx + bgWidth, by + totalHeight, bx + bgWidth - br, by + totalHeight);
+            ctx.lineTo(bx + br, by + totalHeight);
+            ctx.quadraticCurveTo(bx, by + totalHeight, bx, by + totalHeight - br);
+            ctx.lineTo(bx, by + br);
+            ctx.quadraticCurveTo(bx, by, bx + br, by);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            for (let r = 0; r < rows.length; r++) {
+                const row = rows[r];
+                const rowWidth = row.reduce((s, w) => s + w.advance, 0) - spaceWidth;
+                let xPos = W / 2 - rowWidth / 2;
+                const yPos = lineY + r * rowHeight + 2;
+                for (const w of row) {
+                    for (const part of w.parts) {
+                        const l = part.syl;
+                        const isActive = currentTime >= l.t && currentTime < l.t + l.d;
+                        const isPast = currentTime >= l.t + l.d;
+                        ctx.fillStyle = isActive ? '#4ae0ff' : isPast ? '#8899aa' : '#556677';
+                        ctx.font = `${isActive ? 'bold' : 'normal'} ${fontSize}px sans-serif`;
+                        ctx.fillText(part.text, xPos, yPos);
+                        xPos += part.width;
+                    }
+                    xPos += spaceWidth;
+                }
+            }
+            // Return the actual bottom Y of the rendered background box so callers
+            // (e.g. drawChordDiagram) can avoid overlapping it.
+            return Math.round(by + totalHeight);
+        }
+        function _ensureLyCanvas() {
+            if (_lyCanvas || !highwayCanvas) return;
+            const parent = highwayCanvas.parentElement;
+            if (!parent) return;
+            const cur = parent.style.position || getComputedStyle(parent).position;
+            if (cur === 'static' || !cur) {
+                _lyParentOrigPosition = parent.style.position;
+                parent.style.position = 'relative';
+            }
+            _lyCanvas = document.createElement('canvas');
+            _lyCanvas.className = 'drum-4l-lyrics';
+            _lyCanvas.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5';
+            parent.appendChild(_lyCanvas);
+            _lyCtx = _lyCanvas.getContext('2d');
+            _sizeLyCanvas();
+        }
+        function _sizeLyCanvas() {
+            if (!_lyCanvas || !highwayCanvas) return;
+            const w = highwayCanvas.clientWidth | 0, h = highwayCanvas.clientHeight | 0;
+            if (!w || !h) return;
+            const r = Math.min(window.devicePixelRatio || 1, 2);
+            if (_lyCanvas.width !== (w * r | 0) || _lyCanvas.height !== (h * r | 0)) {
+                _lyCanvas.width = w * r | 0;
+                _lyCanvas.height = h * r | 0;
+            }
+            _lyDpr = r;
+        }
+        function _removeLyCanvas() {
+            if (_lyCanvas && _lyCanvas.parentNode) {
+                const parent = _lyCanvas.parentNode;
+                parent.removeChild(_lyCanvas);
+                if (_lyParentOrigPosition !== null) {
+                    parent.style.position = _lyParentOrigPosition;
+                    _lyParentOrigPosition = null;
+                }
+            }
+            _lyCanvas = null; _lyCtx = null; _lyDirty = false;
+        }
+        function _drawLyricsOverlay(bundle) {
+            const want = !!(bundle && bundle.lyricsVisible && bundle.lyrics && bundle.lyrics.length);
+            if (!want) {
+                if (_lyCtx && _lyCanvas && _lyDirty) {
+                    _lyCtx.setTransform(1, 0, 0, 1, 0, 0);
+                    _lyCtx.clearRect(0, 0, _lyCanvas.width, _lyCanvas.height);
+                    _lyDirty = false;
+                }
+                return;
+            }
+            _ensureLyCanvas();
+            if (!_lyCtx || !_lyCanvas) return;
+            _sizeLyCanvas();
+            const r = _lyDpr || 1;
+            const W = _lyCanvas.width / r, H = _lyCanvas.height / r;
+            _lyCtx.setTransform(r, 0, 0, r, 0, 0);
+            _lyCtx.clearRect(0, 0, W, H);
+            _drawLyricsDrum(bundle.lyrics, bundle.currentTime, _lyCtx, W, H);
+            _lyDirty = true;
         }
 
         /* -- score-FX overlay (guitar drawScoreFx adapted to internal scoring) -- */
@@ -16762,6 +17816,19 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             // Strike bar: a solid dark-metal bar across the board with a
             // coloured target segment per lane on top and a kick-coloured
             // strip along its front edge. Segments flare when that lane hits.
+                const _padFit = (() => {
+                    try {
+                        const a = settings.cameraAngle, h = (45 + 180 * a) * K, d = (60 + 60 * (1 - a)) * K + CAM_PULL;
+                        const lz = -3.2 * TS * LOOK_F + CAM_PULL, len = Math.hypot(h, lz - d);
+                        const depth = (y, z) => ((y - h) * (-h) + (z - d) * (lz - d)) / len;
+                        const yP = STRIKE_TOP + 0.15 * K, yB = -0.3 * K;
+                        const t = (h - yB) / (h - yP), zB = d + t * (0 - d);
+                        const c = depth(yP, 0) / depth(yB, zB);
+                        return Number.isFinite(c) && c > 0.8 && c < 1.05 ? c : 1;
+                    } catch (_) { return 1; }
+                })();
+            if (_refOn()) _buildRefStrike(floorW, _padFit);
+            else {
             _gHitBar = _roundBar(T, floorW + (_boardStyle() === 'wood' ? 2 * RAIL_W : 0), KICK_D * 1.5, STRIKE_TOP - STRIKE_BOT, 0.6 * K, 'x');   // thicker; centred on z=0 (judging point)
             const gHit = _gHitBar;
             const mHit = new T.MeshStandardMaterial({
@@ -16784,17 +17851,6 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 // appear wider apart than the board strings below them. Pull their x positions and
                 // widths in by the ratio of camera depths (derived from positionCamera's pose) so each
                 // pad sits the same distance inside its two strings on screen, mirrored about centre.
-                const _padFit = (() => {
-                    try {
-                        const a = settings.cameraAngle, h = (45 + 180 * a) * K, d = (60 + 60 * (1 - a)) * K + CAM_PULL;
-                        const lz = -3.2 * TS * LOOK_F + CAM_PULL, len = Math.hypot(h, lz - d);
-                        const depth = (y, z) => ((y - h) * (-h) + (z - d) * (lz - d)) / len;
-                        const yP = STRIKE_TOP + 0.15 * K, yB = -0.3 * K;
-                        const t = (h - yB) / (h - yP), zB = d + t * (0 - d);
-                        const c = depth(yP, 0) / depth(yB, zB);
-                        return Number.isFinite(c) && c > 0.8 && c < 1.05 ? c : 1;
-                    } catch (_) { return 1; }
-                })();
                 const sg = new T.BoxGeometry(LANE_GAP * 0.8 * _padFit, 0.9 * K, KICK_D * 1.5 - 1.0 * K);
                 sg.userData.transient = true;
                 for (let i = 0; i < LANE_COUNT; i++) {
@@ -16843,7 +17899,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 // the side rails with a little overhang (like a moulding
                 // wrapped round the neck).
                 {
-                    const chrome = new T.MeshStandardMaterial({ color: 0xeef1f6, metalness: 1.0, roughness: 0.12, envMapIntensity: 2.4, emissive: 0x1c1e22, emissiveIntensity: 0.5 });
+                    const chrome = new T.MeshStandardMaterial({ color: 0xeef1f6, metalness: 0.75, roughness: 0.2, envMapIntensity: 2.0, emissive: 0x1c1e22, emissiveIntensity: 0.5 });
                     _strikeChromeMat = chrome;
                     const capMat = new T.MeshStandardMaterial({ color: 0x3a3f4b, metalness: 0.6, roughness: 0.4, envMapIntensity: 0.4 });
                     const wood = _boardStyle() === 'wood';
@@ -16941,12 +17997,14 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 scene.add(_strikeGroup);
             }
 
+            }
+
             // Visible hit window: a translucent band showing where a note
             // must be (on screen) when your pad hit lands for it to count.
             // Depth = ±HIT_TOLERANCE_S; shifted by the A/V and hit offsets.
             _winGeo = new T.PlaneGeometry(floorW * 0.98, HIT_TOLERANCE_S * 2 * TS, 96, 1);
-            _winMat = new T.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.18, depthWrite: false, side: T.DoubleSide });
-            _winEdgeMat = new T.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.75, depthWrite: false });
+            _winMat = new T.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.18, depthWrite: false, depthTest: false, side: T.DoubleSide });
+            _winEdgeMat = new T.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.75, depthWrite: false, depthTest: false });
             _winMesh = new T.Group();
             const band = new T.Mesh(_winGeo, _winMat);
             band.rotation.x = -Math.PI / 2;
@@ -16960,9 +18018,15 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             }
             _winMesh.userData.edgeGeo = edgeGeo;
             _winMesh.position.set(0, GEM_Y - 0.4 * K, 0);
-            _winMesh.renderOrder = 3;
+            _winMesh.renderOrder = 3; _winMesh.traverse((o) => { o.renderOrder = 998; });   // drawn on top of everything (Shawn, to check where it really is)
             _winMesh.visible = _showHitWindow;
             scene.add(_winMesh);
+            {   // the game's scoring line
+                if (_scoreLine) { _scoreLine.parent && _scoreLine.parent.remove(_scoreLine); _scoreLine.geometry.dispose(); _scoreLine.material.dispose(); }
+                _scoreLine = new T.Mesh(new T.BoxGeometry(floorW * 2.2, 0.3 * K, 0.3 * K, 96, 1, 1), new T.MeshBasicMaterial({ color: 0x00ffff, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }));
+                _scoreLine.position.set(0, 0.1 * K, 0); _scoreLine.renderOrder = 999; _scoreLine.userData.noClip = true; _scoreLine.visible = false;   // flat on the board at z = 0, where the default feedBack drum highway judges hits
+                scene.add(_scoreLine);
+            }
 
             _beatGeo = new T.PlaneGeometry(floorW * 0.98, 0.5 * K, 96, 1);
             _beatMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, depthWrite: false, side: T.DoubleSide });
@@ -17249,6 +18313,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             }
             cam.position.set(_cx, _cy, _cz);
             cam.lookAt(_lx, _ly, _lz);
+            // (the modelling close-up framing is not used in the game: the game keeps its own camera)
         }
 
         let _railGlowMats = [], _railMat = null;
@@ -17283,7 +18348,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 // Polished chrome edge rails, with a rounded top roll that
                 // catches a highlight line down the whole highway.
                 _railGlowMats = []; _railMat = null;
-                const rm = new T.MeshStandardMaterial({ color: 0xeef1f6, metalness: 1.0, roughness: 0.12, envMapIntensity: 2.4,
+                const rm = new T.MeshStandardMaterial({ color: 0xeef1f6, metalness: 0.75, roughness: 0.2, envMapIntensity: 2.0,
                                                         emissive: 0x1c1e22, emissiveIntensity: 0.5 });
                 _railMat = rm; _applyChromeGlow();
                 // Fully curved oval tube (not a flat-sided block) so every face
@@ -17292,7 +18357,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 rg.rotateX(Math.PI / 2);
                 for (const side of [-1, 1]) {
                     const edgeX = side < 0 ? LANE_X0 - LANE_GAP / 2 : LANE_X0 + (LANE_COUNT - 0.5) * LANE_GAP;
-                    const r = new T.Mesh(rg, rm);
+                    const r = new T.Mesh(rg, rm); r.castShadow = true;
                     r.scale.y = RAIL_H / RAIL_W;
                     r.position.set(edgeX + side * RAIL_W / 2, RAIL_H / 2 - 0.3 * K, -floorD / 2 + BEHIND * TS);
                     laneGroup.add(r);
@@ -17639,7 +18704,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     const isBar = beats[i].measure >= 0;
                     m.material = isBar ? _barMat : _beatMat;
                     m.scale.y = isBar ? 2.6 : 1;
-                    m.position.z = -dt * TS;
+                    m.position.z = -dt * TS + _hitZ;
                     m.visible = true;
                 }
             }
@@ -17649,6 +18714,8 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
         let _walkArr = null, _walkIdx = 0;
         function rebuildNotes(bundle) {
             _smoothCt(bundle);
+            _calcHitZ();
+            if (_scoreLine) _scoreLine.position.z = _hitZ;
             _updateBeatLines(bundle);
             if (_winMesh) {
                 _winMesh.visible = _showHitWindow;
@@ -17659,7 +18726,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 // calibration) the window straddles the line exactly; any
                 // difference (manual edits) shows as the band moving.
                 const lagMs = _visLag !== null ? _visLag : _hitOffsetMs;
-                _winMesh.position.z = ((_hitOffsetMs - lagMs) / 1000) * TS;
+                _winMesh.position.z = _hitZ;   // always lined up with the scoring line (Shawn, 18 Dec)
             }
             // Clear the existing notes group — for <100 simultaneously visible
             // notes the GC churn is fine and the code stays simple.
@@ -17699,7 +18766,12 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 // Judge on the drawn clock, so the window is centred on the
                 // strike line; the hit offset removes your measured lag.
                 const tj = t;
+                // Full song restart only (back to the very start): start scoring fresh, so notes
+                // already hit or missed in the earlier play count again. Seeking back mid-song does not reset.
+                if (_latestTime > 2 && tj < 1) { _hitLogPush({ k: 'restart', from: +_latestTime.toFixed(3), to: +tj.toFixed(3) }); _resetScoring(); _missSweepFloor = tj; }
                 _latestTime = tj;
+                _spBeatsRef = (bundle && Array.isArray(bundle.beats)) ? bundle.beats : null;
+                _spTick(tj);
                 // Only accumulate misses when a MIDI device is connected.
                 // With no device selected the user cannot hit notes, so
                 // counting passes as misses would corrupt the HUD accuracy.
@@ -17795,7 +18867,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (status === 'hit' && fx.sparks) return;
 
             const noteKind = laneCfg.kind === 'kick' ? 'kick' : (note.cym ? 'cymbal' : 'drum');
-            const z = -dt * TS;            // dt > 0 → upstream (negative Z)
+            const z = -dt * TS + _hitZ;    // dt > 0 → upstream (negative Z); _hitZ = our gems' bottom edge
             const x = laneCfg.kind === 'kick' ? 0 : (LANE_X0 + note.lane * LANE_GAP);
             // Every gem's centre sits at the strike line's height, so from the
             // angled camera a gem visually covers the line exactly at its time.
@@ -17865,6 +18937,20 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
 
             notesGroup.add(mesh);
 
+            // Star power: gold ring around notes in a star power phrase; white pulsing ring on the activator note.
+            if (status === 'pending' && laneCfg.kind !== 'kick' && _spOn() && (note.sp >= 0 || note === _spActNote)) {
+                const act = note === _spActNote;
+                const hk = (act ? 'spa|' : 'sph|') + (note.cym ? 'c' : 'd');
+                const ha = _notePool.get(hk);
+                let halo = ha && ha.pop();
+                if (!halo) { halo = new T.Mesh(gAccentRing, _spMat(act)); halo.rotation.x = -Math.PI / 2; halo.userData.pk = hk; }
+                if (act) mSpAct.opacity = 0.55 + 0.45 * Math.sin(performance.now() / 120);
+                const hr = (note.cym ? CYMBAL_R / DISC_R_BASE : 1) * (settings.gemSize || 1) * (act ? 1.3 : 1);
+                halo.scale.set(hr, hr, 1);
+                halo.position.set(x, y, z);
+                notesGroup.add(halo);
+            }
+
             // Flam grace note — small auxiliary disc slightly before the main.
             // Hit status applies to the whole flam (grace + main vanish
             // together); missed status leaves the grace at normal size
@@ -17875,7 +18961,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     const gk = 'grace|' + note.lane, ga = _notePool.get(gk);
                     let grace = ga && ga.pop();
                     if (!grace) { grace = new T.Mesh(gFlamGrace, mDrumByLane[note.lane]); grace.userData.pk = gk; }
-                    grace.position.set(x - DISC_R_BASE * 0.9, y, -graceDt * TS);
+                    grace.position.set(x - DISC_R_BASE * 0.9, y, -graceDt * TS + _hitZ);
                     notesGroup.add(grace);
                 }
             }
@@ -17946,6 +19032,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             // from it (PORTED FROM highway_3d).
             _appliedW = W; _appliedH = H;
             _sizeFxCanvas();
+            _sizeLyCanvas();
         }
 
         /* -- teardown --------------------------------------------------- */
@@ -18007,6 +19094,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (gSnareStripe) gSnareStripe.dispose();
             if (gBellDot) gBellDot.dispose();
             if (gFlamGrace) gFlamGrace.dispose();
+            _spDisposeMats();
             if (gOpenRing) gOpenRing.dispose();
             if (mOpenRing) mOpenRing.dispose();
             if (ren) ren.dispose();
@@ -18045,6 +19133,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                     antialias: true,
                     alpha: false,
                 });
+                ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
                 ren.setClearColor(FOG_COLOR, 1);
                 return true;
             } catch (e) {
@@ -18060,6 +19149,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             _disposeEnv();
             _bgTeardownStyle();
             _removeFxCanvas();
+            _removeLyCanvas();
             // HUD cleanup lives here (not only destroy): init() re-runs
             // teardown() for renderer re-initialization, possibly against a
             // different canvas — a stale _hudEl would both linger in the old
@@ -18110,6 +19200,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
             if (gSnareStripe) gSnareStripe.dispose();
             if (gBellDot) gBellDot.dispose();
             if (gFlamGrace) gFlamGrace.dispose();
+            _spDisposeMats();
             if (gOpenRing) gOpenRing.dispose();
             if (mOpenRing) mOpenRing.dispose();
             if (ren) ren.dispose();
@@ -18168,6 +19259,7 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                             antialias: true,
                             alpha: false,
                         });
+                        ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
                         ren.setClearColor(FOG_COLOR, 1);
                     } catch (e) {
                         console.error('[Drum-4L] WebGL2 init failed:', e);
@@ -18231,7 +19323,9 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
 
                     _injectHud();
 
-                    _isReady = true;
+                    // Get every shader ready in the background (no freeze), then start drawing.
+                    const _go = () => { if (highwayCanvas && ren && scene) _isReady = true; };
+                    try { ren.compileAsync(scene, cam).then(_go, _go); } catch (_) { _go(); }
                 });
             },
 
@@ -18307,11 +19401,13 @@ gl_Position = projectionMatrix * mvPosition;`).split('ARCHX').join(mt.userData &
                 }
                 // Approach highlight: raise each lane stripe toward its next
                 // note (accumulated by the rebuildNotes walk above).
+                const _soloOn = _spOn() && !!_spSolo(_latestTime);
                 for (let i = 0; i < laneStripeMats.length; i++) {
-                    laneStripeMats[i].opacity = _stripeBaseOpacity();   // steady: approach highlight removed
+                    laneStripeMats[i].opacity = _stripeBaseOpacity() + (_soloOn ? 0.2 + 0.06 * Math.sin(performance.now() / 250) : 0);   // steady (+ solo highlight)
                 }
                 _applyLaneFlashes();
                 _refreshHud();
+                _drawLyricsOverlay(bundle);
                 if (fx.scoreFx) { _ensureFxCanvas(); _drawScoreFx(); }
                 else if (_fxCtx && _fxCanvas && _fxCanvas._dirty) {
                     _fxCtx.clearRect(0, 0, _fxCanvas.width, _fxCanvas.height);
