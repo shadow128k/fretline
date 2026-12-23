@@ -1,6 +1,6 @@
 // FL_BUILD: bump on EVERY edit so a stale (not reloaded) file is obvious on screen.
 (function () {
-    const FL_BUILD = 'fl-20261218-35';
+    const FL_BUILD = 'fl-20261223-36';
     window.__FL_BUILD = FL_BUILD;
     // True only when the host HUD (#player-hud / #hud-avoffset) is really visible. Split Screen fades #player-hud
     // to opacity 0 once playback starts and hides it in follower windows, so an in-flow counter would vanish.
@@ -2498,6 +2498,22 @@ var __FL = window.__FL = window.__FL || {};
         let pSusOutline = null, pNoteEdge = null;
         let projMeshArr = null;
         let _probe = null;
+        // Note-position bridge, same contract as the stock 3D highway's
+        // window.__h3dGemPositions (read by the Highway Notation plugin).
+        // drawNote() collects world positions; _publishGems() projects them
+        // after the render, because camUpdate() runs after update().
+        let _gemSpots = [];
+        function _publishGems() {
+            const out = [];
+            for (const g of _gemSpots) {
+                _probe.set(g.x, g.y, g.z).project(cam);
+                const sx = _probe.x, sy = _probe.y;
+                _probe.set(g.x + K, g.y, g.z).project(cam);
+                out.push({ s: g.s, f: g.f, t: g.t, sx, sy, sxK: _probe.x, ch: g.ch, cid: g.cid });
+            }
+            window.__h3dGemPositions = out;
+            window.__h3dActivePalette = activePalette;   // for "match gem color"
+        }
         /** Snapshotted in update() for drawNote() ghost / glow (single source vs per-caller isNext). */
         let _drawNextByString = null;
         /** Most-recent past event time per string (within 0.6 s back), for _nextAnyT deadline. */
@@ -8231,6 +8247,7 @@ var __FL = window.__FL = window.__FL || {};
             }
             _syncOpenStringPitchLabels(bundle);
 
+            _gemSpots.length = 0;
             pNote.reset(); pNoteEdge.reset(); pSus.reset(); pSusOutline.reset(); pSusRibbon.reset(); pSusRibbonOl.reset(); pTapChevron.reset(); pAccentHalo.reset(); pBloomNote.reset(); pLbl.reset();
             pBeat.reset(); pSec.reset();
             if (projMeshArr) for (const m of projMeshArr) m.visible = false;
@@ -11696,6 +11713,10 @@ var __FL = window.__FL = window.__FL || {};
                 // promise digits on the fretboard ghost only, never on the
                 // gems coming down the highway. The ghost path is at
                 // pGhostFretLbl below.
+                _gemSpots.push({
+                    s, f: n.f, t: n.t, x, y: y + techniqueYNow, z: noteZ,
+                    ch: !!fromChord, cid: (chordId == null ? null : chordId),
+                });
             } // end gem block — technique labels reopen !skipBody below
 
             // ── Sustain trail ─────────────────────────────────────────────
@@ -12721,6 +12742,7 @@ var __FL = window.__FL = window.__FL || {};
             lyricsCanvas = lyricsCtx = null;
             projMeshArr = null;
             _probe = null;
+            if (_gemSpots.length) { _gemSpots = []; window.__h3dGemPositions = []; }
             _drawNextByString = null; _drawRecentByString = null;
             _susVerdictLatch.clear();
             _drawChordTemplates = null;
@@ -12944,6 +12966,7 @@ var __FL = window.__FL = window.__FL || {};
 
                 _flFastMats(scene);
                 { const _t = performance.now(); pbBeg(6); ren.render(scene, cam); pbEnd(6); const _d = performance.now() - _t; const _T = (window.__flT = window.__flT || {}); _T.g = _T.g ? _T.g + (_d - _T.g) * 0.05 : _d; }
+                _publishGems();
                 if (lyricsCtx && lyricsCanvas) {
                     lyricsCtx.clearRect(0, 0, lyricsCanvas.width, lyricsCanvas.height);
                     // Capture the actual lyrics-banner bottom so overlay cards
