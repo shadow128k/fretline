@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12 – Fretline 1.1.1
+- Highway Notation plugin note letters now work on the Fretline guitar view (thanks On3xSh0t89, PR #1).
+
 ## 2026-12 – Fretline 1.1.0
 - **Fretline 1.1.0**: drum lyrics banner; star power and solos (reads the song pack's clonehero_markers.json, new `routes.py` backend, new Settings checkbox); the cyan scoring line is hidden; calibration fix (the Video test no longer overwrites your hit delay). Downloads: `dist/fretline-1.1.0.zip`, `dist/fretline-installer-1.1.0.zip`.
 - Bundled Split Screen (modified copy) now has the sideways-T drum layouts (Drums L, Drums R, Drums L+R). It ships inside the Fretline download and installer.

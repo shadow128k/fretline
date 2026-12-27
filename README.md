@@ -7,12 +7,12 @@ Fretline is a set of plugins for [fee[dB]ack](https://github.com/got-feedback/fe
 
 | Plugin | What it is | Version |
 |---|---|---|
-| [**Fretline**](plugins/fretline) | Drums + guitar in one plugin. Picks the drum or guitar view from the arrangement (folder `fretline`) | 1.1.0 |
-| [Fretline Drums entry](plugins/fretline_drums) | Extra picker entry that always shows the drum view, e.g. for one Split Screen panel. Needs Fretline (folder `fretline_drums`) | 1.1.0 |
-| [Split Screen (fixed)](plugins/splitscreen) | Modified copy of the built-in Split Screen: real arrangement index plus sideways-T drum layouts. **Upstream licence unverified**, see its NOTICE.md | 1.1.0 |
+| [**Fretline**](plugins/fretline) | Drums + guitar in one plugin. Picks the drum or guitar view from the arrangement (folder `fretline`) | 1.1.1 |
+| [Fretline Drums entry](plugins/fretline_drums) | Extra picker entry that always shows the drum view, e.g. for one Split Screen panel. Needs Fretline (folder `fretline_drums`) | 1.1.1 |
+| [Split Screen (fixed)](plugins/splitscreen) | Modified copy of the built-in Split Screen: real arrangement index plus sideways-T drum layouts. **Upstream licence unverified**, see its NOTICE.md | 1.1.1 |
 
-**Install:** from the [`dist` folder](dist) (or Releases), download `fretline-installer-1.1.0.zip` (Windows installer) or
-`fretline-1.1.0.zip` (unzip all three folders, `fretline`, `fretline_drums` and `splitscreen`, into `%APPDATA%\feedback-desktop\plugins\`), then restart fee[dB]ack.
+**Install:** from the [`dist` folder](dist) (or Releases), download `fretline-installer-1.1.1.zip` (Windows installer) or
+`fretline-1.1.1.zip` (unzip all three folders, `fretline`, `fretline_drums` and `splitscreen`, into `%APPDATA%\feedback-desktop\plugins\`), then restart fee[dB]ack.
 The installer also puts in the modified Split Screen. It uses the same folder name as the built-in (`splitscreen`). Whether a user copy overrides the built-in is untested.
 
 Licence: AGPL-3.0 for Fretline (`LICENSE`); Split Screen see `plugins/splitscreen/NOTICE.md`. Credits: `CREDITS.md`.

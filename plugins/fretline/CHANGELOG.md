@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1
 - Guitar: note positions are published for other plugins in the same format as the built-in 3D Highway, so the Highway Notation plugin shows its note letters on Fretline.
 
 ## 1.1.0
