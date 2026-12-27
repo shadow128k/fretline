@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Guitar: note positions are published for other plugins in the same format as the built-in 3D Highway, so the Highway Notation plugin shows its note letters on Fretline.
+
 ## 1.1.0
 - Drums: lyrics banner.
 - Drums: star power and solos from the song pack's clonehero_markers.json (new routes.py, new Settings checkbox).
